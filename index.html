@@ -6,7 +6,6 @@
     <title>ระบบจัดการพาสปอร์ตและเอกสารแรงงาน - บริษัท เจริญการฟาร์ม จำกัด</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
-    <!-- นำเข้า Supabase JS Client สำหรับจัดการ Storage -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style> 
@@ -35,23 +34,26 @@
     </header>
 
     <main class="container mx-auto px-6 py-8">
-        <!-- ช่องค้นหาและปุ่มเปิดกล้องสแกน -->
-        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 mb-6 flex flex-col md:flex-row justify-between items-center gap-4 no-print">
-            <div class="w-full md:w-3/5 relative flex items-center gap-2">
+        <!-- แถบค้นหา ตัวกรองสถานะ และปุ่มเปิดกล้อง -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 mb-6 flex flex-col lg:flex-row justify-between items-center gap-4 no-print">
+            <div class="w-full lg:w-3/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <div class="relative w-full">
                     <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">🔍</span>
-                    <input type="text" id="searchBox" onkeyup="filterTable()" placeholder="สแกนบาร์โค้ด / พิมพ์ชื่อพนักงาน, กลุ่ม, หรือที่เก็บ..." class="w-full pl-10 pr-4 py-3 border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-base shadow-inner">
+                    <input type="text" id="searchBox" onkeyup="filterTable()" placeholder="สแกนบาร์โค้ด / พิมพ์ชื่อ, เลขพาสปอร์ต, ผู้ยืม, หรือที่เก็บ..." class="w-full pl-10 pr-4 py-3 border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-base shadow-inner">
                 </div>
-                <button onclick="startScanner()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-lg font-medium transition flex items-center gap-2 whitespace-nowrap shadow-sm">
+                <button onclick="startScanner()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-lg font-medium transition flex items-center justify-center gap-2 whitespace-nowrap shadow-sm">
                     📷 เปิดกล้องสแกน
                 </button>
             </div>
-            <div class="flex flex-col md:flex-row gap-2 w-full md:w-auto justify-end">
-                <!-- ปุ่มแจ้งเตือนพาสปอร์ตที่ถูกยืมออกไป (ไม่อยู่ในตู้) -->
-                <button onclick="openBorrowedModal()" id="borrowedAlertBtn" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-4 py-3 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 shadow-sm">
-                    📤 พาสปอร์ตไม่อยู่ในตู้: <span id="borrowedCountBadge" class="bg-amber-600 text-white px-2 py-0.5 rounded-full text-xs font-bold">0 คน</span>
+            <div class="flex flex-wrap gap-2 w-full lg:w-auto justify-end items-center">
+                <label class="inline-flex items-center gap-2 text-xs sm:text-sm text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2.5 rounded-lg cursor-pointer select-none transition">
+                    <input type="checkbox" id="showResignedToggle" onchange="filterTable()" class="rounded text-indigo-600 focus:ring-indigo-500">
+                    แสดงพนักงานลาออก
+                </label>
+                <button onclick="openBorrowedModal()" id="borrowedAlertBtn" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-4 py-2.5 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2 shadow-sm">
+                    📤 ไม่อยู่ในตู้: <span id="borrowedCountBadge" class="bg-amber-600 text-white px-2 py-0.5 rounded-full text-xs font-bold">0 คน</span>
                 </button>
-                <div class="text-sm font-medium text-gray-600 bg-indigo-50 px-4 py-3 rounded-lg border border-indigo-100 text-center flex items-center justify-center" id="totalCount">
+                <div class="text-sm font-medium text-gray-600 bg-indigo-50 px-4 py-2.5 rounded-lg border border-indigo-100 text-center flex items-center justify-center" id="totalCount">
                     กำลังโหลดข้อมูล...
                 </div>
             </div>
@@ -65,8 +67,8 @@
                         <tr class="bg-gray-100 text-gray-600 text-sm uppercase tracking-wider">
                             <th class="py-3.5 px-4">พนักงาน / รูปบัตร</th>
                             <th class="py-3.5 px-4">เลขพาสปอร์ต / ที่เก็บ / กลุ่ม</th>
-                            <th class="py-3.5 px-4">วันหมดอายุเอกสารหลัก (เล่ม / วีซ่า / WP / บัตรชมพู)</th>
-                            <th class="py-3.5 px-4">สถานะปัจจุบัน</th>
+                            <th class="py-3.5 px-4">วันหมดอายุเอกสารหลัก</th>
+                            <th class="py-3.5 px-4">สถานะ / รายละเอียดการยืม</th>
                             <th class="py-3.5 px-4 text-center no-print">จัดการ</th>
                         </tr>
                     </thead>
@@ -76,9 +78,61 @@
         </div>
     </main>
 
-    <!-- Modal แจ้งเตือนพาสปอร์ตที่ไม่ได้อยู่ในตู้ (ถูกยืมออกไป) -->
+    <!-- Modal บันทึกการยืมพาสปอร์ต -->
+    <div id="borrowModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+            <button onclick="closeBorrowModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+            <h3 class="text-lg font-bold text-indigo-800 mb-1">📤 บันทึกการยืมพาสปอร์ต</h3>
+            <p class="text-xs text-gray-500 mb-4" id="borrowEmpSummary">-</p>
+            <form id="borrowForm" onsubmit="submitBorrow(event)" class="space-y-3 text-sm">
+                <input type="hidden" id="borrow_passport_id">
+                <div>
+                    <label class="block text-gray-600 mb-1">ชื่อผู้ยืม:*</label>
+                    <input type="text" id="borrow_name" class="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="เช่น นายสมหมาย (ฝ่ายบุคคล) หรือชื่อพนักงาน" required>
+                </div>
+                <div>
+                    <label class="block text-gray-600 mb-1">ยืมไปไหน / วัตถุประสงค์:*</label>
+                    <input type="text" id="borrow_destination" class="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="เช่น ตม.กระบี่ ต่อวีซ่า / นำไปตรวจสุขภาพ" required>
+                </div>
+                <div>
+                    <label class="block text-gray-600 mb-1">กำหนดวันคืน (วว/ดด/พศ เช่น 20/12/2569):*</label>
+                    <input type="text" id="borrow_due_date" class="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="20/12/2569" required>
+                </div>
+                <div class="flex gap-3 pt-3">
+                    <button type="button" onclick="closeBorrowModal()" class="w-1/2 bg-gray-200 text-gray-700 py-2.5 rounded-xl hover:bg-gray-300 font-medium transition">ยกเลิก</button>
+                    <button type="submit" class="w-1/2 bg-indigo-600 text-white py-2.5 rounded-xl hover:bg-indigo-700 font-medium transition shadow-sm">ยืนยันการยืม</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal บันทึกพนักงานลาออก -->
+    <div id="resignModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+            <button onclick="closeResignModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+            <h3 class="text-lg font-bold text-rose-700 mb-1">🚪 บันทึกพนักงานลาออก</h3>
+            <p class="text-xs text-gray-500 mb-4" id="resignEmpSummary">-</p>
+            <form id="resignForm" onsubmit="submitResign(event)" class="space-y-3 text-sm">
+                <input type="hidden" id="resign_passport_id">
+                <div>
+                    <label class="block text-gray-600 mb-1">วันที่ลาออก (วว/ดด/พศ):</label>
+                    <input type="text" id="resign_date" class="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-rose-500" placeholder="เช่น 04/12/2569">
+                </div>
+                <div>
+                    <label class="block text-gray-600 mb-1">หมายเหตุการจัดการเล่ม / เอกสาร:</label>
+                    <textarea id="resign_note" rows="3" class="w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-rose-500" placeholder="เช่น ส่งมอบเล่มคืนพนักงานแล้ว / แจ้งออกประกันสังคมและจัดหางานเรียบร้อย"></textarea>
+                </div>
+                <div class="flex gap-3 pt-3">
+                    <button type="button" onclick="closeResignModal()" class="w-1/2 bg-gray-200 text-gray-700 py-2.5 rounded-xl hover:bg-gray-300 font-medium transition">ยกเลิก</button>
+                    <button type="submit" class="w-1/2 bg-rose-600 text-white py-2.5 rounded-xl hover:bg-rose-700 font-medium transition shadow-sm">บันทึกการลาออก</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal แสดงรายชื่อพาสปอร์ตที่ไม่ได้อยู่ในตู้ -->
     <div id="borrowedAlertModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
-        <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center pb-3 border-b mb-4">
                 <h3 class="text-lg font-bold text-amber-700">📤 รายชื่อพาสปอร์ตที่ไม่ได้อยู่ในตู้เก็บเอกสาร (ถูกยืมออกไป)</h3>
                 <button onclick="closeBorrowedModal()" class="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
@@ -88,8 +142,9 @@
                     <thead class="bg-gray-100 text-gray-600 text-xs uppercase">
                         <tr>
                             <th class="p-3">พนักงาน</th>
-                            <th class="p-3">เลขพาสปอร์ต</th>
-                            <th class="p-3">ตำแหน่งที่เก็บเดิม</th>
+                            <th class="p-3">ผู้ยืม</th>
+                            <th class="p-3">ยืมไปไหน</th>
+                            <th class="p-3">กำหนดคืน / สถานะ</th>
                             <th class="p-3 text-center">จัดการ</th>
                         </tr>
                     </thead>
@@ -102,12 +157,12 @@
         </div>
     </div>
 
-    <!-- Modal แจ้งเตือนอัตโนมัติเมื่อเปิดโปรแกรม -->
+    <!-- Modal แจ้งเตือนเมื่อเปิดโปรแกรม -->
     <div id="startupAlertModal" class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center p-4 z-50">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-center">
             <div class="w-12 h-12 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">⚠️</div>
             <h3 class="text-lg font-bold text-gray-900 mb-1">แจ้งเตือนเอกสารใกล้หมดอายุ (ภายใน 10 วัน)</h3>
-            <p class="text-xs text-gray-500 mb-4">สรุปรายการเอกสารที่ต้องดำเนินการเร่งด่วน</p>
+            <p class="text-xs text-gray-500 mb-4">สรุปรายการเอกสารของพนักงานปัจจุบันที่ต้องดำเนินการเร่งด่วน</p>
             <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 text-left mb-5 space-y-2 text-sm">
                 <div class="flex justify-between items-center text-red-600 font-medium">
                     <span>🚨 เอกสารหมดอายุแล้ว / ถึงกำหนด:</span>
@@ -282,6 +337,22 @@
                         </div>
                     </div>
                 </div>
+                <div class="border-t pt-3 mt-3 bg-rose-50/70 p-3.5 rounded-xl border border-rose-100">
+                    <label class="inline-flex items-center gap-2 font-semibold text-rose-800 text-xs cursor-pointer mb-2">
+                        <input type="checkbox" id="edit_is_resigned" class="rounded text-rose-600 focus:ring-rose-500">
+                        พนักงานลาออกแล้ว
+                    </label>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs">วันที่ลาออก:</label>
+                            <input type="text" id="edit_resigned_date" class="w-full p-2 border rounded-lg text-xs bg-white" placeholder="เช่น 04/12/2569">
+                        </div>
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs">หมายเหตุการลาออก / เอกสาร:</label>
+                            <input type="text" id="edit_resign_note" class="w-full p-2 border rounded-lg text-xs bg-white" placeholder="เช่น ส่งมอบเล่มแล้ว / แจ้งออกแล้ว">
+                        </div>
+                    </div>
+                </div>
                 <div class="flex gap-3 pt-4">
                     <button type="button" onclick="closeEditModal()" class="w-1/2 bg-gray-200 text-gray-700 py-2.5 rounded-xl hover:bg-gray-300 font-medium transition">ยกเลิก</button>
                     <button type="submit" class="w-1/2 bg-indigo-600 text-white py-2.5 rounded-xl hover:bg-indigo-700 font-medium transition shadow-sm">บันทึกการแก้ไข</button>
@@ -296,7 +367,7 @@
             <div class="flex justify-between items-center pb-4 border-b border-gray-200 mb-4">
                 <div>
                     <h2 class="text-xl font-bold text-gray-900">📊 รายงานสรุปสถานะและแจ้งเตือนเอกสารแรงงาน</h2>
-                    <p class="text-xs text-gray-500">บริษัท เจริญการฟาร์ม จำกัด</p>
+                    <p class="text-xs text-gray-500">บริษัท เจริญการฟาร์ม จำกัด (แสดงเฉพาะพนักงานปัจจุบัน)</p>
                 </div>
                 <div class="flex gap-2">
                     <button onclick="window.print()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-1 shadow-sm">
@@ -341,7 +412,7 @@
             </div>
 
             <div class="text-center">
-                <button onclick="closeReportModal()" class="bg-gray-200 text-gray-700 py-2.5 rounded-xl hover:bg-gray-300 font-medium transition">ปิดหน้าต่าง</button>
+                <button onclick="closeReportModal()" class="bg-gray-200 text-gray-700 py-2.5 px-6 rounded-xl hover:bg-gray-300 font-medium transition">ปิดหน้าต่าง</button>
             </div>
         </div>
     </div>
@@ -373,9 +444,7 @@
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-center">
             <h3 class="text-lg font-bold text-gray-900 mb-2">📷 สแกนบาร์โค้ด / QR Code</h3>
             <p class="text-xs text-gray-500 mb-3">วางบาร์โค้ดให้อยู่ในกรอบสี่เหลี่ยม</p>
-            
             <div id="reader" class="w-full rounded-lg overflow-hidden border border-gray-200 bg-black"></div>
-            
             <div class="mt-4 flex gap-2">
                 <button onclick="stopScanner()" class="bg-red-500 hover:bg-red-600 text-white px-5 py-2.5 rounded-xl font-medium transition w-full shadow-sm">ปิดกล้อง</button>
             </div>
@@ -387,12 +456,11 @@
         let allPassportsData = [];
         let html5QrCode = null;
 
-        // 🟢 ตั้งค่าเชื่อมต่อ Supabase Storage (ใช้ Anon Key ตัวจริงของคุณ)
+        // เชื่อมต่อ Supabase Client
         const SUPABASE_URL = 'https://tdwcsmvqufvbotzbssuq.supabase.co'; 
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRkd2NzbXZxdWZ2Ym90emJzc3VxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQxMjkzNTksImV4cCI6MjEwOTcwNTM1OX0.EIp4kwdpLzJTa1wh7-SdOFjqomuZ335fnylByYrxxgw'; 
         const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-        // ฟังก์ชันอัปโหลดรูปภาพเข้า Supabase Storage
         async function uploadImageToSupabase(fileInputId) {
             const fileInput = document.getElementById(fileInputId);
             if (!fileInput.files || fileInput.files.length === 0) return null;
@@ -400,11 +468,10 @@
             const file = fileInput.files[0];
             const fileExt = file.name.split('.').pop();
             const fileName = `${Date.now()}_${Math.random().toString(36).substring(2)}.${fileExt}`;
-            const filePath = `${fileName}`;
 
-            const { data, error } = await supabaseClient.storage
+            const { error } = await supabaseClient.storage
                 .from('passports')
-                .upload(filePath, file);
+                .upload(fileName, file);
 
             if (error) {
                 console.error('Upload error:', error);
@@ -414,16 +481,45 @@
 
             const { data: publicUrlData } = supabaseClient.storage
                 .from('passports')
-                .getPublicUrl(filePath);
+                .getPublicUrl(fileName);
 
             return publicUrlData.publicUrl;
+        }
+
+        function formatText(val) {
+            return val ? val : '-';
+        }
+
+        function parseDateString(dateStr) {
+            if (!dateStr || typeof dateStr !== 'string') return null;
+            const parts = dateStr.trim().split('/');
+            if (parts.length !== 3) return null;
+
+            let day = parseInt(parts[0], 10);
+            let month = parseInt(parts[1], 10) - 1;
+            let year = parseInt(parts[2], 10);
+
+            if (year > 2400) year -= 543;
+            if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
+            return new Date(year, month, day);
+        }
+
+        // คำนวณวันเกินกำหนดคืน
+        function getOverdueInfo(dueDateStr) {
+            const due = parseDateString(dueDateStr);
+            if (!due) return { isOverdue: false, overdueDays: 0 };
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            due.setHours(0, 0, 0, 0);
+            const diffDays = Math.ceil((today - due) / (1000 * 60 * 60 * 24));
+            return { isOverdue: diffDays > 0, overdueDays: diffDays };
         }
 
         async function fetchPassports() {
             try {
                 const res = await fetch(`${API_URL}/passports`);
                 allPassportsData = await res.json();
-                renderTable(allPassportsData);
+                filterTable();
                 updateBorrowedAlertBadge(allPassportsData);
                 checkStartupAlerts(allPassportsData);
             } catch (err) {
@@ -432,40 +528,42 @@
             }
         }
 
-        // ฟังก์ชันอัปเดตตัวเลขแจ้งเตือนพาสปอร์ตที่ไม่ได้อยู่ในตู้
         function updateBorrowedAlertBadge(data) {
-            const borrowedItems = data.filter(item => item.status !== 'Available');
+            const borrowedItems = data.filter(item => !item.is_resigned && item.status !== 'Available');
+            const overdueCount = borrowedItems.filter(item => getOverdueInfo(item.borrow_due_date).isOverdue).length;
             const badge = document.getElementById('borrowedCountBadge');
-            badge.innerText = `${borrowedItems.length} คน`;
-            
-            if (borrowedItems.length > 0) {
-                document.getElementById('borrowedAlertBtn').classList.remove('hidden');
-            }
+            badge.innerText = overdueCount > 0 ? `${borrowedItems.length} คน (เกินกำหนด ${overdueCount})` : `${borrowedItems.length} คน`;
+            document.getElementById('borrowedAlertBtn').classList.remove('hidden');
         }
 
-        // เปิด Modal แสดงรายชื่อพาสปอร์ตที่ไม่อยู่ในตู้
         function openBorrowedModal() {
             const modal = document.getElementById('borrowedAlertModal');
             const tbody = document.getElementById('borrowedAlertTableBody');
             tbody.innerHTML = '';
 
-            const borrowedItems = allPassportsData.filter(item => item.status !== 'Available');
+            const borrowedItems = allPassportsData.filter(item => !item.is_resigned && item.status !== 'Available');
 
             borrowedItems.forEach(item => {
+                const overdue = getOverdueInfo(item.borrow_due_date);
+                const dueBadge = overdue.isOverdue
+                    ? `<div class="font-semibold text-red-700">${formatText(item.borrow_due_date)}</div><span class="bg-red-100 text-red-800 text-[10px] px-2 py-0.5 rounded-full font-semibold">🚨 เกินกำหนด ${overdue.overdueDays} วัน</span>`
+                    : `<div class="font-medium text-gray-800">${formatText(item.borrow_due_date)}</div><span class="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded-full">กำลังยืม</span>`;
+
                 tbody.innerHTML += `
-                    <tr class="hover:bg-gray-50">
-                        <td class="p-2 font-medium">${item.emp_name}<br><span class="text-xs text-gray-500">${item.emp_code || '-'}</span></td>
-                        <td class="p-2 font-mono">${item.passport_no}</td>
-                        <td class="p-2 text-indigo-600">📍 ${item.storage_location || 'ยังไม่ระบุ'}</td>
-                        <td class="p-2 text-center">
-                            <button onclick="closeBorrowedModal(); returnItem(${item.id})" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded-lg text-xs transition">รับคืนเข้าตู้</button>
+                    <tr class="${overdue.isOverdue ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-gray-50'}">
+                        <td class="p-3 font-medium">${item.emp_name}<br><span class="text-xs text-gray-500">${item.emp_code || '-'} • ${item.passport_no}</span></td>
+                        <td class="p-3 font-medium text-indigo-900">${formatText(item.borrower_name)}</td>
+                        <td class="p-3 text-gray-700">${formatText(item.borrow_destination)}</td>
+                        <td class="p-3">${dueBadge}</td>
+                        <td class="p-3 text-center">
+                            <button onclick="closeBorrowedModal(); returnItem(${item.id})" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs transition shadow-sm">รับคืนเข้าตู้</button>
                         </td>
                     </tr>
                 `;
             });
 
             if (borrowedItems.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-gray-500">พาสปอร์ตทุกเล่มอยู่ในตู้เก็บเอกสารครบถ้วน</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-gray-500">พาสปอร์ตทุกเล่มอยู่ในตู้เก็บเอกสารครบถ้วน</td></tr>`;
             }
 
             modal.classList.remove('hidden');
@@ -478,43 +576,48 @@
             modal.classList.add('hidden');
         }
 
-        function formatText(val) {
-            return val ? val : '-';
-        }
-
-        function parseDateString(dateStr) {
-            if (!dateStr || typeof dateStr !== 'string') return null;
-            const parts = dateStr.trim().split('/');
-            if (parts.length !== 3) return null;
-            
-            let day = parseInt(parts[0], 10);
-            let month = parseInt(parts[1], 10) - 1;
-            let year = parseInt(parts[2], 10);
-            
-            if (year > 2400) year -= 543;
-            if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
-            return new Date(year, month, day);
-        }
-
         function renderTable(data) {
             const tbody = document.getElementById('passportTableBody');
             tbody.innerHTML = '';
-            
+
             data.forEach(item => {
                 let photoHtml = item.photo_url 
                     ? `<img src="${item.photo_url}" alt="ID Card" class="w-16 h-12 rounded object-cover border border-gray-300 shadow-sm cursor-pointer hover:opacity-80 hover:scale-105 transition transform" title="คลิกเพื่อขยายรูปภาพ" onclick='event.stopPropagation(); openImageZoom("${item.photo_url}")'>`
                     : `<div class="w-16 h-12 rounded bg-indigo-50 text-indigo-500 flex items-center justify-center font-bold text-xs border border-indigo-200 text-center px-1">🪪 ไม่มีรูป</div>`;
 
-                let statusBadge = item.status === 'Available' 
-                    ? '<span class="bg-green-100 text-green-800 text-xs px-3 py-1 rounded-full font-medium">🛡️ ตู้เก็บเอกสาร</span>'
-                    : '<span class="bg-amber-100 text-amber-800 text-xs px-3 py-1 rounded-full font-medium">📤 เจ้าของบัตร</span>';
+                let statusHtml = '';
+                let actionBtns = '';
 
-                let actionBtns = item.status === 'Available'
-                    ? `<button onclick="borrowItem(${item.id})" class="text-indigo-600 hover:text-indigo-900 font-medium bg-indigo-50 hover:bg-indigo-100 px-3.5 py-1.5 rounded-lg transition">ยืมเล่ม</button>`
-                    : `<button onclick="returnItem(${item.id})" class="text-green-600 hover:text-green-900 font-medium bg-green-50 hover:bg-green-100 px-3.5 py-1.5 rounded-lg transition">รับคืน</button>`;
+                if (item.is_resigned) {
+                    statusHtml = `
+                        <span class="bg-rose-100 text-rose-800 text-xs px-3 py-1 rounded-full font-medium inline-block">🚪 พนักงานลาออก</span>
+                        <div class="text-xs text-gray-600 mt-1">วันที่ออก: <span class="font-medium">${formatText(item.resigned_date)}</span></div>
+                        ${item.resign_note ? `<div class="text-xs text-rose-700 mt-0.5">📌 ${item.resign_note}</div>` : ''}
+                    `;
+                    actionBtns = `<span class="text-xs text-gray-400">พ้นสภาพพนักงาน</span>`;
+                } else if (item.status === 'Available') {
+                    statusHtml = '<span class="bg-green-100 text-green-800 text-xs px-3 py-1 rounded-full font-medium inline-block">🛡️ ตู้เก็บเอกสาร</span>';
+                    actionBtns = `
+                        <button onclick='openBorrowModalById(${item.id})' class="text-indigo-600 hover:text-indigo-900 font-medium bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition text-xs">ยืมเล่ม</button>
+                        <button onclick='openResignModalById(${item.id})' class="text-rose-600 hover:text-rose-900 font-medium bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition text-xs">ลาออก</button>
+                    `;
+                } else {
+                    const overdue = getOverdueInfo(item.borrow_due_date);
+                    statusHtml = `
+                        <span class="bg-amber-100 text-amber-800 text-xs px-3 py-1 rounded-full font-medium inline-block">📤 ถูกยืมออกไป</span>
+                        ${overdue.isOverdue ? `<span class="bg-red-100 text-red-800 text-xs px-2 py-0.5 rounded-full font-semibold ml-1 inline-block">🚨 เกินกำหนด ${overdue.overdueDays} วัน</span>` : ''}
+                        <div class="text-xs text-gray-700 mt-1">👤 ผู้ยืม: <span class="font-semibold">${formatText(item.borrower_name)}</span></div>
+                        <div class="text-xs text-gray-600">📍 ไปที่: <span class="font-medium">${formatText(item.borrow_destination)}</span></div>
+                        <div class="text-xs ${overdue.isOverdue ? 'text-red-700 font-semibold' : 'text-amber-700'}">📅 กำหนดคืน: ${formatText(item.borrow_due_date)}</div>
+                    `;
+                    actionBtns = `
+                        <button onclick="returnItem(${item.id})" class="text-green-600 hover:text-green-900 font-medium bg-green-50 hover:bg-green-100 px-3 py-1.5 rounded-lg transition text-xs">รับคืน</button>
+                        <button onclick='openResignModalById(${item.id})' class="text-rose-600 hover:text-rose-900 font-medium bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition text-xs">ลาออก</button>
+                    `;
+                }
 
                 tbody.innerHTML += `
-                    <tr class="hover:bg-gray-50 transition cursor-pointer" onclick='showDetail(${JSON.stringify(item)})'>
+                    <tr class="${item.is_resigned ? 'bg-gray-50/80 opacity-85' : 'hover:bg-gray-50'} transition cursor-pointer" onclick='showDetailById(${item.id})'>
                         <td class="py-3.5 px-4 flex items-center gap-3">
                             ${photoHtml}
                             <div>
@@ -533,14 +636,125 @@
                             <div>📝 WP: <span class="font-medium">${formatText(item.work_permit_expiry)}</span></div>
                             <div>💳 บัตรชมพู: <span class="font-medium">${formatText(item.pink_card_expiry)}</span></div>
                         </td>
-                        <td class="py-3.5 px-4">${statusBadge}</td>
-                        <td class="py-3.5 px-4 text-center space-x-2 no-print" onclick="event.stopPropagation()">
+                        <td class="py-3.5 px-4">${statusHtml}</td>
+                        <td class="py-3.5 px-4 text-center space-x-1.5 whitespace-nowrap no-print" onclick="event.stopPropagation()">
                             ${actionBtns}
-                            <button onclick='openEditModal(${JSON.stringify(item)})' class="text-gray-600 hover:text-gray-900 font-medium bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition">แก้ไข</button>
+                            <button onclick='openEditModalById(${item.id})' class="text-gray-600 hover:text-gray-900 font-medium bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition text-xs">แก้ไข</button>
                         </td>
                     </tr>`;
             });
-            document.getElementById('totalCount').innerText = `📊 พนักงานทั้งหมด ${data.length} คน`;
+
+            const activeCount = data.filter(x => !x.is_resigned).length;
+            const resignedCount = data.filter(x => x.is_resigned).length;
+            document.getElementById('totalCount').innerText = resignedCount > 0
+                ? `📊 แสดง ${data.length} คน (ทำงาน ${activeCount} / ลาออก ${resignedCount})`
+                : `📊 พนักงานทั้งหมด ${activeCount} คน`;
+        }
+
+        function showDetailById(id) {
+            const item = allPassportsData.find(x => x.id === id);
+            if (item) showDetail(item);
+        }
+
+        function openEditModalById(id) {
+            const item = allPassportsData.find(x => x.id === id);
+            if (item) openEditModal(item);
+        }
+
+        function openBorrowModalById(id) {
+            const item = allPassportsData.find(x => x.id === id);
+            if (!item) return;
+            document.getElementById('borrowForm').reset();
+            document.getElementById('borrow_passport_id').value = item.id;
+            document.getElementById('borrowEmpSummary').innerText = `${item.emp_name} (${item.emp_code || '-'}) • เลขเอกสาร: ${item.passport_no}`;
+            const modal = document.getElementById('borrowModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBorrowModal() {
+            const modal = document.getElementById('borrowModal');
+            modal.classList.remove('flex');
+            modal.classList.add('hidden');
+        }
+
+        async function submitBorrow(event) {
+            event.preventDefault();
+            const payload = {
+                passport_id: Number(document.getElementById('borrow_passport_id').value),
+                borrower_name: document.getElementById('borrow_name').value.trim(),
+                borrow_destination: document.getElementById('borrow_destination').value.trim(),
+                borrow_due_date: document.getElementById('borrow_due_date').value.trim()
+            };
+
+            try {
+                const res = await fetch(`${API_URL}/borrow`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await res.json();
+                if (!res.ok) return alert(result.error || 'บันทึกการยืมไม่สำเร็จ');
+                alert(result.message);
+                closeBorrowModal();
+                fetchPassports();
+            } catch (err) {
+                alert('เกิดข้อผิดพลาดในการบันทึกการยืม');
+            }
+        }
+
+        async function returnItem(id) {
+            if (confirm("ยืนยันรับพาสปอร์ตคืนเข้าตู้เซฟ?")) {
+                const res = await fetch(`${API_URL}/return`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ passport_id: id })
+                });
+                const result = await res.json();
+                alert(result.message);
+                fetchPassports();
+            }
+        }
+
+        function openResignModalById(id) {
+            const item = allPassportsData.find(x => x.id === id);
+            if (!item) return;
+            document.getElementById('resignForm').reset();
+            document.getElementById('resign_passport_id').value = item.id;
+            document.getElementById('resignEmpSummary').innerText = `${item.emp_name} (${item.emp_code || '-'}) • เลขเอกสาร: ${item.passport_no}`;
+            const modal = document.getElementById('resignModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeResignModal() {
+            const modal = document.getElementById('resignModal');
+            modal.classList.remove('flex');
+            modal.classList.add('hidden');
+        }
+
+        async function submitResign(event) {
+            event.preventDefault();
+            const payload = {
+                passport_id: Number(document.getElementById('resign_passport_id').value),
+                resigned_date: document.getElementById('resign_date').value.trim(),
+                resign_note: document.getElementById('resign_note').value.trim()
+            };
+
+            try {
+                const res = await fetch(`${API_URL}/resign`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await res.json();
+                if (!res.ok) return alert(result.error || 'บันทึกการลาออกไม่สำเร็จ');
+                alert(result.message);
+                closeResignModal();
+                fetchPassports();
+            } catch (err) {
+                alert('เกิดข้อผิดพลาดในการบันทึกสถานะลาออก');
+            }
         }
 
         function checkStartupAlerts(data) {
@@ -549,7 +763,7 @@
             const today = new Date();
             today.setHours(0, 0, 0, 0);
 
-            data.forEach(item => {
+            data.filter(item => !item.is_resigned).forEach(item => {
                 const dates = [
                     parseDateString(item.expiry_date),
                     parseDateString(item.visa_expiry),
@@ -576,7 +790,6 @@
             if (expiredCount > 0 || nearExpireCount > 0) {
                 document.getElementById('popupExpiredText').innerText = `${expiredCount} คน`;
                 document.getElementById('popupNearText').innerText = `${nearExpireCount} คน`;
-                
                 const modal = document.getElementById('startupAlertModal');
                 modal.classList.remove('hidden');
                 modal.classList.add('flex');
@@ -667,6 +880,9 @@
             document.getElementById('edit_social_security_no').value = item.social_security_no || '';
             document.getElementById('edit_storage_location').value = item.storage_location || '';
             document.getElementById('edit_photo_url').value = item.photo_url || '';
+            document.getElementById('edit_is_resigned').checked = Boolean(item.is_resigned);
+            document.getElementById('edit_resigned_date').value = item.resigned_date || '';
+            document.getElementById('edit_resign_note').value = item.resign_note || '';
 
             const modal = document.getElementById('editModal');
             modal.classList.remove('hidden');
@@ -682,7 +898,6 @@
         async function submitEdit(event) {
             event.preventDefault();
             const id = document.getElementById('edit_id').value;
-            
             let newPhotoUrl = await uploadImageToSupabase('edit_image_file');
             let photoUrl = newPhotoUrl || document.getElementById('edit_photo_url').value;
 
@@ -700,7 +915,10 @@
                 birth_date: document.getElementById('edit_birth_date').value,
                 social_security_no: document.getElementById('edit_social_security_no').value,
                 storage_location: document.getElementById('edit_storage_location').value,
-                photo_url: photoUrl
+                photo_url: photoUrl,
+                is_resigned: document.getElementById('edit_is_resigned').checked,
+                resigned_date: document.getElementById('edit_resigned_date').value,
+                resign_note: document.getElementById('edit_resign_note').value
             };
 
             try {
@@ -729,7 +947,10 @@
             const today = new Date();
             today.setHours(0, 0, 0, 0);
 
-            allPassportsData.forEach(item => {
+            // คำนวณเฉพาะพนักงานปัจจุบัน
+            const activePassports = allPassportsData.filter(item => !item.is_resigned);
+
+            activePassports.forEach(item => {
                 const dates = [
                     parseDateString(item.expiry_date),
                     parseDateString(item.visa_expiry),
@@ -777,7 +998,7 @@
             });
 
             if (tbody.innerHTML === '') {
-                tbody.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-gray-500">ไม่มีข้อมูลพนักงาน</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-gray-500">ไม่มีข้อมูลพนักงานปัจจุบัน</td></tr>`;
             }
 
             document.getElementById('alertExpiredCount').innerText = `${expiredCount} คน`;
@@ -797,10 +1018,28 @@
         function showDetail(item) {
             const modal = document.getElementById('detailModal');
             const content = document.getElementById('modalContent');
-            
+            const overdue = getOverdueInfo(item.borrow_due_date);
+
             let photoHtml = item.photo_url 
                 ? `<img src="${item.photo_url}" alt="ID Card" class="w-36 h-24 rounded-lg object-cover border-2 border-indigo-200 shadow-md mx-auto mb-3 cursor-pointer hover:opacity-90" onclick='openImageZoom("${item.photo_url}")'>`
                 : `<div class="w-36 h-24 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center font-bold text-sm border-2 border-indigo-200 mx-auto mb-3 text-center px-2">🪪 ไม่มีรูปภาพบัตร</div>`;
+
+            let borrowSection = '';
+            if (item.is_resigned) {
+                borrowSection = `
+                    <div class="font-bold text-rose-700 mt-3 mb-1 text-xs uppercase border-b pb-1">🚪 สถานะการลาออก</div>
+                    <div class="flex justify-between"><span class="text-gray-500">สถานะพนักงาน:</span> <span class="font-semibold text-rose-700">ลาออกแล้ว</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">วันที่ลาออก:</span> <span class="font-medium">${formatText(item.resigned_date)}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">หมายเหตุเอกสาร:</span> <span class="font-medium">${formatText(item.resign_note)}</span></div>
+                `;
+            } else if (item.status !== 'Available') {
+                borrowSection = `
+                    <div class="font-bold text-amber-700 mt-3 mb-1 text-xs uppercase border-b pb-1">📤 ข้อมูลการยืมปัจจุบัน</div>
+                    <div class="flex justify-between"><span class="text-gray-500">ผู้ยืม:</span> <span class="font-semibold text-gray-900">${formatText(item.borrower_name)}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">ยืมไปไหน / วัตถุประสงค์:</span> <span class="font-medium text-gray-900">${formatText(item.borrow_destination)}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">กำหนดวันคืน:</span> <span class="font-semibold ${overdue.isOverdue ? 'text-red-600' : 'text-amber-700'}">${formatText(item.borrow_due_date)} ${overdue.isOverdue ? `(เกินกำหนด ${overdue.overdueDays} วัน)` : ''}</span></div>
+                `;
+            }
 
             content.innerHTML = `
                 <div class="text-center">
@@ -815,7 +1054,7 @@
                     <div class="flex justify-between"><span class="text-gray-500">เลขประกันสังคม:</span> <span class="font-mono font-medium">${item.social_security_no || '-'}</span></div>
                     <div class="flex justify-between"><span class="text-gray-500">เลขพาสปอร์ต / บัตร:</span> <span class="font-mono font-semibold">${item.passport_no}</span></div>
                     <div class="flex justify-between"><span class="text-gray-500">ตำแหน่งที่เก็บเอกสาร:</span> <span class="font-medium text-indigo-600">${item.storage_location || 'ยังไม่ได้ระบุที่เก็บ'}</span></div>
-                    
+                    ${borrowSection}
                     <div class="font-bold text-indigo-700 mt-3 mb-1 text-xs uppercase border-b pb-1">📅 วันหมดอายุเอกสารสำคัญ</div>
                     <div class="flex justify-between"><span class="text-gray-500">วันหมดอายุพาสปอร์ต:</span> <span class="font-medium">${formatText(item.expiry_date)}</span></div>
                     <div class="flex justify-between"><span class="text-gray-500">วันหมดอายุวีซ่า:</span> <span class="font-medium">${formatText(item.visa_expiry)}</span></div>
@@ -834,28 +1073,22 @@
             modal.classList.add('hidden');
         }
 
-        // ฟังก์ชันเปิดกล้องสแกน (บังคับใช้กล้องหลัง Environment ทันที)
         async function startScanner() {
             const modal = document.getElementById('scannerModal');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
 
             html5QrCode = new Html5Qrcode("reader");
-            
             try {
                 await html5QrCode.start(
                     { facingMode: "environment" },
-                    { 
-                        fps: 15, 
-                        qrbox: { width: 300, height: 150 } 
-                    },
+                    { fps: 15, qrbox: { width: 300, height: 150 } },
                     async (decodedText) => {
-                        const cleanedText = decodedText.trim();
-                        document.getElementById('searchBox').value = cleanedText;
+                        document.getElementById('searchBox').value = decodedText.trim();
                         await filterTable();
                         stopScanner();
                     },
-                    (errorMessage) => {}
+                    () => {}
                 );
             } catch (err) {
                 console.error("Scanner error:", err);
@@ -880,36 +1113,6 @@
             }
         }
 
-        async function borrowItem(id) {
-            const borrower = prompt("ระบุชื่อผู้ขอยืม:");
-            const purpose = prompt("ระบุวัตถุประสงค์ (เช่น ต่อวีซ่า, ทำ CI):");
-            const dueDate = prompt("กำหนดวันคืน:", "เร็วๆ สินะ");
-            
-            if(borrower && purpose && dueDate) {
-                const res = await fetch(`${API_URL}/borrow`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ passport_id: id, borrower_name: borrower, purpose, due_date: dueDate, admin_recorder: 'HR Admin' })
-                });
-                const result = await res.json();
-                alert(result.message);
-                fetchPassports();
-            }
-        }
-
-        async function returnItem(id) {
-            if(confirm("ยืนยันรับพาสปอร์ตคืนเข้าตู้เซฟ?")) {
-                const res = await fetch(`${API_URL}/return`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ passport_id: id })
-                });
-                const result = await res.json();
-                alert(result.message);
-                fetchPassports();
-            }
-        }
-
         async function filterTable() {
             if (!allPassportsData || allPassportsData.length === 0) {
                 try {
@@ -920,14 +1123,23 @@
                 }
             }
 
-            let input = document.getElementById('searchBox').value.trim().toLowerCase();
-            let filtered = allPassportsData.filter(item => 
-                (item.emp_name && item.emp_name.toLowerCase().includes(input)) || 
-                (item.passport_no && item.passport_no.toLowerCase().trim().includes(input)) ||
-                (item.emp_code && item.emp_code.toLowerCase().trim().includes(input)) ||
-                (item.emp_group && item.emp_group.toLowerCase().includes(input)) ||
-                (item.storage_location && item.storage_location.toLowerCase().includes(input))
-            );
+            const input = document.getElementById('searchBox').value.trim().toLowerCase();
+            const showResigned = document.getElementById('showResignedToggle').checked;
+
+            const filtered = allPassportsData.filter(item => {
+                if (!showResigned && item.is_resigned) return false;
+                if (!input) return true;
+                return (
+                    (item.emp_name && item.emp_name.toLowerCase().includes(input)) ||
+                    (item.passport_no && item.passport_no.toLowerCase().trim().includes(input)) ||
+                    (item.emp_code && item.emp_code.toLowerCase().trim().includes(input)) ||
+                    (item.emp_group && item.emp_group.toLowerCase().includes(input)) ||
+                    (item.storage_location && item.storage_location.toLowerCase().includes(input)) ||
+                    (item.borrower_name && item.borrower_name.toLowerCase().includes(input)) ||
+                    (item.borrow_destination && item.borrow_destination.toLowerCase().includes(input))
+                );
+            });
+
             renderTable(filtered);
         }
 
