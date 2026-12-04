@@ -10,10 +10,42 @@
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
     <style> 
         body { font-family: 'Prompt', sans-serif; } 
+        
+        /* ตั้งค่าการพิมพ์: ซ่อนทุกอย่างบนหน้าจอ และแสดงเฉพาะข้อมูลใน detailModal */
         @media print {
-            .no-print { display: none !important; }
-            body { background: white !important; }
-            .print-container { width: 100% !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: none !important; }
+            body * {
+                visibility: hidden !important;
+            }
+            #detailModal,
+            #detailModal * {
+                visibility: visible !important;
+            }
+            #detailModal {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                height: auto !important;
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+                overflow: visible !important;
+            }
+            .print-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                max-height: none !important;
+                overflow: visible !important;
+                box-shadow: none !important;
+                border: none !important;
+                border-radius: 0 !important;
+                padding: 24px !important;
+                margin: 0 auto !important;
+            }
+            .no-print {
+                display: none !important;
+            }
         }
     </style>
 </head>
@@ -21,9 +53,12 @@
     <header class="bg-indigo-700 text-white shadow-md no-print">
         <div class="container mx-auto px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-3">
             <h1 class="text-xl font-semibold">🛂 ระบบยืม-คืนพาสปอร์ตและติดตามเอกสารแรงงาน</h1>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <button onclick="openAddModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2 shadow-sm">
                     ➕ เพิ่มพนักงานใหม่
+                </button>
+                <button onclick="openBulkModal()" class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2 shadow-sm">
+                    ⚡ อัปเดตเป็นชุด
                 </button>
                 <button onclick="openReportModal()" class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2 shadow-sm">
                     📊 รายงาน & แจ้งเตือน
@@ -78,8 +113,97 @@
         </div>
     </main>
 
+    <!-- Modal อัปเดตข้อมูลเป็นชุด (ตามมติ / กลุ่มพนักงาน / รายงาน 90 วัน) -->
+    <div id="bulkUpdateModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
+        <div class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+            <button onclick="closeBulkModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+            <h3 class="text-lg font-bold text-violet-800 mb-1">⚡ อัปเดตข้อมูลเป็นชุด (ต่อ 90 วัน / ต่อเอกสารตามมติ)</h3>
+            <p class="text-xs text-gray-500 mb-4">เลือกกลุ่มหรือมติ ครม. ติ๊กพนักงานที่ต้องการ แล้วกรอกเฉพาะช่องที่ต้องการอัปเดตพร้อมกันในครั้งเดียว</p>
+
+            <form id="bulkUpdateForm" onsubmit="submitBulkUpdate(event)" class="space-y-4 text-sm">
+                <!-- ตัวกรองมติ/กลุ่ม และค้นหา -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-violet-50/70 p-3.5 rounded-xl border border-violet-100">
+                    <div>
+                        <label class="block text-xs font-semibold text-violet-900 mb-1">เลือกกลุ่มพนักงาน / มติ:</label>
+                        <select id="bulkGroupFilter" onchange="renderBulkCandidateList()" class="w-full p-2.5 border rounded-lg bg-white text-xs">
+                            <option value="__ALL__">-- ทุกกลุ่ม / ทุกมติ --</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-xs font-semibold text-violet-900 mb-1">กรองชื่อ / รหัส / เลขพาสปอร์ต:</label>
+                        <input type="text" id="bulkSearchInput" onkeyup="renderBulkCandidateList()" class="w-full p-2.5 border rounded-lg bg-white text-xs" placeholder="พิมพ์เพื่อกรองรายชื่อในชุด...">
+                    </div>
+                </div>
+
+                <!-- รายชื่อพนักงานสำหรับติ๊กเลือก -->
+                <div class="border rounded-xl overflow-hidden">
+                    <div class="bg-gray-100 px-3.5 py-2.5 flex flex-wrap justify-between items-center gap-2 border-b text-xs">
+                        <label class="inline-flex items-center gap-2 font-semibold text-gray-700 cursor-pointer select-none">
+                            <input type="checkbox" id="bulkSelectAllCheckbox" onchange="toggleSelectAllBulk(this.checked)" class="rounded text-violet-600">
+                            เลือกทั้งหมดในรายการที่แสดง (<span id="bulkVisibleCount">0</span> คน)
+                        </label>
+                        <span class="bg-violet-600 text-white px-2.5 py-1 rounded-full font-semibold">
+                            เลือกแล้ว: <span id="bulkSelectedCount">0</span> คน
+                        </span>
+                    </div>
+                    <div class="max-h-52 overflow-y-auto divide-y divide-gray-100" id="bulkCandidateList"></div>
+                </div>
+
+                <!-- ช่องข้อมูลที่จะอัปเดตพร้อมกัน -->
+                <div class="border-t pt-3">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+                        <h4 class="font-bold text-gray-800 text-xs uppercase">📝 ข้อมูลที่จะอัปเดตพร้อมกัน (เว้นว่างไว้หากไม่เปลี่ยนช่องนั้น)</h4>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" onclick="applyPlus90Days('from_today')" class="bg-violet-100 hover:bg-violet-200 text-violet-800 px-2.5 py-1 rounded-lg text-[11px] font-medium transition">
+                                ➕ 90 วัน (นับจากวันนี้)
+                            </button>
+                            <button type="button" onclick="applyPlus90Days('from_current_ninety')" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-800 px-2.5 py-1 rounded-lg text-[11px] font-medium transition">
+                                ➕ 90 วัน (นับจากวัน 90 วันเดิมของคนแรกที่เลือก)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs font-medium">ครบกำหนดรายงาน 90 วันใหม่:</label>
+                            <input type="text" id="bulk_ninety_day_expiry" class="w-full p-2 border rounded-lg text-xs font-mono" placeholder="เช่น 04/03/2570">
+                        </div>
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs font-medium">วันหมดอายุพาสปอร์ตใหม่:</label>
+                            <input type="text" id="bulk_expiry_date" class="w-full p-2 border rounded-lg text-xs font-mono" placeholder="วว/ดด/พศ">
+                        </div>
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs font-medium">วันหมดอายุวีซ่าใหม่:</label>
+                            <input type="text" id="bulk_visa_expiry" class="w-full p-2 border rounded-lg text-xs font-mono" placeholder="วว/ดด/พศ">
+                        </div>
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs font-medium">วันหมดอายุ Work Permit ใหม่:</label>
+                            <input type="text" id="bulk_work_permit_expiry" class="w-full p-2 border rounded-lg text-xs font-mono" placeholder="วว/ดด/พศ">
+                        </div>
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs font-medium">วันหมดอายุบัตรชมพูใหม่:</label>
+                            <input type="text" id="bulk_pink_card_expiry" class="w-full p-2 border rounded-lg text-xs font-mono" placeholder="วว/ดด/พศ">
+                        </div>
+                        <div>
+                            <label class="block text-gray-600 mb-1 text-xs font-medium">ย้ายกลุ่ม/มติ หรือ ตำแหน่งที่เก็บ:</label>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <input type="text" id="bulk_emp_group" class="w-full p-2 border rounded-lg text-xs" placeholder="กลุ่ม/มติใหม่">
+                                <input type="text" id="bulk_storage_location" class="w-full p-2 border rounded-lg text-xs" placeholder="ที่เก็บใหม่">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex gap-3 pt-3">
+                    <button type="button" onclick="closeBulkModal()" class="w-1/2 bg-gray-200 text-gray-700 py-2.5 rounded-xl hover:bg-gray-300 font-medium transition">ยกเลิก</button>
+                    <button type="submit" class="w-1/2 bg-violet-600 text-white py-2.5 rounded-xl hover:bg-violet-700 font-medium transition shadow-sm">⚡ บันทึกอัปเดตพร้อมกัน</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Modal บันทึกการยืมพาสปอร์ต -->
-    <div id="borrowModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+    <div id="borrowModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
             <button onclick="closeBorrowModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
             <h3 class="text-lg font-bold text-indigo-800 mb-1">📤 บันทึกการยืมพาสปอร์ต</h3>
@@ -111,7 +235,7 @@
     </div>
 
     <!-- Modal บันทึกพนักงานลาออก -->
-    <div id="resignModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+    <div id="resignModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
             <button onclick="closeResignModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
             <h3 class="text-lg font-bold text-rose-700 mb-1">🚪 บันทึกพนักงานลาออก</h3>
@@ -135,7 +259,7 @@
     </div>
 
     <!-- Modal แสดงรายชื่อพาสปอร์ตที่ไม่ได้อยู่ในตู้ -->
-    <div id="borrowedAlertModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+    <div id="borrowedAlertModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center pb-3 border-b mb-4">
                 <h3 class="text-lg font-bold text-amber-700">📤 รายชื่อพาสปอร์ตที่ไม่ได้อยู่ในตู้เก็บเอกสาร (ถูกยืมออกไป)</h3>
@@ -162,7 +286,7 @@
     </div>
 
     <!-- Modal แจ้งเตือนเมื่อเปิดโปรแกรม -->
-    <div id="startupAlertModal" class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center p-4 z-50">
+    <div id="startupAlertModal" class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-center">
             <div class="w-12 h-12 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">⚠️</div>
             <h3 class="text-lg font-bold text-gray-900 mb-1">แจ้งเตือนเอกสารใกล้หมดอายุ (ภายใน 10 วัน)</h3>
@@ -185,7 +309,7 @@
     </div>
 
     <!-- Modal เพิ่มพนักงานใหม่ -->
-    <div id="addModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+    <div id="addModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <button onclick="closeAddModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
             <h3 class="text-lg font-bold text-gray-900 mb-4">➕ เพิ่มข้อมูลพนักงานและเอกสารใหม่</h3>
@@ -267,7 +391,7 @@
     </div>
 
     <!-- Modal แก้ไขข้อมูลพนักงาน -->
-    <div id="editModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+    <div id="editModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <button onclick="closeEditModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
             <h3 class="text-lg font-bold text-gray-900 mb-4">✏️ แก้ไขข้อมูลพนักงานและเอกสาร</h3>
@@ -366,7 +490,7 @@
     </div>
 
     <!-- Modal รายงาน & แจ้งเตือนเอกสาร -->
-    <div id="reportModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
+    <div id="reportModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-5xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-center pb-4 border-b border-gray-200 mb-4">
                 <div>
@@ -421,11 +545,15 @@
         </div>
     </div>
 
-    <!-- Modal ข้อมูลส่วนตัวและเอกสารแบบเต็ม -->
+    <!-- Modal ข้อมูลส่วนตัวและเอกสารแบบเต็ม (ส่วนที่จะถูกสั่งพิมพ์) -->
     <div id="detailModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4 z-50">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto print-container">
             <button onclick="closeModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl font-bold no-print">✕</button>
+            
+            <!-- ส่วนเนื้อหาข้อมูลพนักงาน -->
             <div id="modalContent"></div>
+
+            <!-- ปุ่มกดยกเลิก/พิมพ์ ซ่อนเมื่อสั่งพิมพ์จริง -->
             <div class="mt-6 flex gap-3 no-print">
                 <button onclick="window.print()" class="w-1/2 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl font-medium transition shadow-sm flex items-center justify-center gap-2">
                     🖨️ พิมพ์ข้อมูลพนักงาน
@@ -436,7 +564,7 @@
     </div>
 
     <!-- Modal ขยายรูปภาพ -->
-    <div id="imageModal" class="fixed inset-0 bg-black bg-opacity-80 hidden items-center justify-center p-4 z-50" onclick="closeImageZoom()">
+    <div id="imageModal" class="fixed inset-0 bg-black bg-opacity-80 hidden items-center justify-center p-4 z-50 no-print" onclick="closeImageZoom()">
         <div class="relative max-w-3xl w-full text-center" onclick="event.stopPropagation()">
             <button onclick="closeImageZoom()" class="absolute -top-10 right-0 text-white hover:text-gray-300 text-3xl font-bold">✕</button>
             <img id="zoomedImage" src="" alt="Zoomed ID Card" class="max-h-[85vh] mx-auto rounded-xl shadow-2xl border-4 border-white object-contain">
@@ -444,7 +572,7 @@
     </div>
 
     <!-- Modal กล้องสแกน -->
-    <div id="scannerModal" class="fixed inset-0 bg-black bg-opacity-80 hidden items-center justify-center p-4 z-50">
+    <div id="scannerModal" class="fixed inset-0 bg-black bg-opacity-80 hidden items-center justify-center p-4 z-50 no-print">
         <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-center">
             <h3 class="text-lg font-bold text-gray-900 mb-2">📷 สแกนบาร์โค้ด / QR Code</h3>
             <p class="text-xs text-gray-500 mb-3">วางบาร์โค้ดให้อยู่ในกรอบสี่เหลี่ยม</p>
@@ -459,6 +587,7 @@
         const API_URL = '/api';
         let allPassportsData = [];
         let html5QrCode = null;
+        let bulkSelectedIds = new Set();
 
         // เชื่อมต่อ Supabase Client
         const SUPABASE_URL = 'https://tdwcsmvqufvbotzbssuq.supabase.co'; 
@@ -494,13 +623,16 @@
             return val ? val : '-';
         }
 
+        function formatBuddhistDate(dateObj) {
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const y = dateObj.getFullYear() + 543;
+            return `${d}/${m}/${y}`;
+        }
+
         // คืนค่าวันที่ปัจจุบันในรูปแบบ วว/ดด/พศ
         function getTodayBuddhistDate() {
-            const now = new Date();
-            const d = String(now.getDate()).padStart(2, '0');
-            const m = String(now.getMonth() + 1).padStart(2, '0');
-            const y = now.getFullYear() + 543;
-            return `${d}/${m}/${y}`;
+            return formatBuddhistDate(new Date());
         }
 
         function parseDateString(dateStr) {
@@ -541,6 +673,183 @@
             }
         }
 
+        // ================= ฟังก์ชันอัปเดตเป็นชุด (Bulk Update) =================
+        function openBulkModal() {
+            document.getElementById('bulkUpdateForm').reset();
+            bulkSelectedIds = new Set();
+
+            const selectEl = document.getElementById('bulkGroupFilter');
+            const groups = [...new Set(
+                allPassportsData
+                    .filter(item => !item.is_resigned && item.emp_group && item.emp_group.trim() !== '')
+                    .map(item => item.emp_group.trim())
+            )].sort((a, b) => a.localeCompare(b, 'th'));
+
+            selectEl.innerHTML = `<option value="__ALL__">-- ทุกกลุ่ม / ทุกมติ --</option>` +
+                groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+
+            renderBulkCandidateList();
+            const modal = document.getElementById('bulkUpdateModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBulkModal() {
+            const modal = document.getElementById('bulkUpdateModal');
+            modal.classList.remove('flex');
+            modal.classList.add('hidden');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function getBulkFilteredCandidates() {
+            const selectedGroup = document.getElementById('bulkGroupFilter').value;
+            const keyword = document.getElementById('bulkSearchInput').value.trim().toLowerCase();
+
+            return allPassportsData.filter(item => {
+                if (item.is_resigned) return false;
+                if (selectedGroup !== '__ALL__' && (item.emp_group || '').trim() !== selectedGroup) return false;
+                if (!keyword) return true;
+                return (
+                    (item.emp_name && item.emp_name.toLowerCase().includes(keyword)) ||
+                    (item.emp_code && item.emp_code.toLowerCase().includes(keyword)) ||
+                    (item.passport_no && item.passport_no.toLowerCase().includes(keyword)) ||
+                    (item.emp_group && item.emp_group.toLowerCase().includes(keyword))
+                );
+            });
+        }
+
+        function renderBulkCandidateList() {
+            const listEl = document.getElementById('bulkCandidateList');
+            const candidates = getBulkFilteredCandidates();
+            document.getElementById('bulkVisibleCount').innerText = candidates.length;
+
+            if (candidates.length === 0) {
+                listEl.innerHTML = `<div class="p-4 text-center text-gray-500 text-xs">ไม่พบรายชื่อพนักงานตามเงื่อนไขที่เลือก</div>`;
+                document.getElementById('bulkSelectAllCheckbox').checked = false;
+                updateBulkSelectedCounter();
+                return;
+            }
+
+            listEl.innerHTML = candidates.map(item => {
+                const checked = bulkSelectedIds.has(item.id) ? 'checked' : '';
+                return `
+                    <label class="flex items-center justify-between px-3.5 py-2 hover:bg-violet-50/50 cursor-pointer text-xs gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <input type="checkbox" ${checked} onchange="toggleBulkSingle(${item.id}, this.checked)" class="rounded text-violet-600">
+                            <div class="truncate">
+                                <span class="font-semibold text-gray-900">${escapeHtml(item.emp_name)}</span>
+                                <span class="text-gray-500">(${escapeHtml(item.emp_code || '-')}) • ${escapeHtml(item.passport_no || '-')}</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3 shrink-0 text-[11px]">
+                            <span class="text-purple-700 bg-purple-50 px-2 py-0.5 rounded">${escapeHtml(item.emp_group || 'ทั่วไป')}</span>
+                            <span class="text-gray-600 font-mono">90วัน: <b>${escapeHtml(item.ninety_day_expiry || '-')}</b></span>
+                        </div>
+                    </label>
+                `;
+            }).join('');
+
+            const allVisibleChecked = candidates.every(item => bulkSelectedIds.has(item.id));
+            document.getElementById('bulkSelectAllCheckbox').checked = allVisibleChecked;
+            updateBulkSelectedCounter();
+        }
+
+        function toggleBulkSingle(id, checked) {
+            if (checked) bulkSelectedIds.add(id);
+            else bulkSelectedIds.delete(id);
+
+            const candidates = getBulkFilteredCandidates();
+            document.getElementById('bulkSelectAllCheckbox').checked =
+                candidates.length > 0 && candidates.every(item => bulkSelectedIds.has(item.id));
+            updateBulkSelectedCounter();
+        }
+
+        function toggleSelectAllBulk(checked) {
+            const candidates = getBulkFilteredCandidates();
+            candidates.forEach(item => {
+                if (checked) bulkSelectedIds.add(item.id);
+                else bulkSelectedIds.delete(item.id);
+            });
+            renderBulkCandidateList();
+        }
+
+        function updateBulkSelectedCounter() {
+            document.getElementById('bulkSelectedCount').innerText = bulkSelectedIds.size;
+        }
+
+        function applyPlus90Days(mode) {
+            let baseDate = new Date();
+            baseDate.setHours(0, 0, 0, 0);
+
+            if (mode === 'from_current_ninety') {
+                const firstId = [...bulkSelectedIds][0];
+                const firstItem = allPassportsData.find(x => x.id === firstId);
+                const parsed = firstItem ? parseDateString(firstItem.ninety_day_expiry) : null;
+                if (!parsed) {
+                    alert('พนักงานที่เลือกคนแรกยังไม่มีวันครบกำหนด 90 วันเดิม ระบบจะนับจากวันนี้แทน');
+                } else {
+                    baseDate = parsed;
+                }
+            }
+
+            const nextDate = new Date(baseDate.getTime());
+            nextDate.setDate(nextDate.getDate() + 90);
+            document.getElementById('bulk_ninety_day_expiry').value = formatBuddhistDate(nextDate);
+        }
+
+        async function submitBulkUpdate(event) {
+            event.preventDefault();
+            const ids = [...bulkSelectedIds];
+            if (ids.length === 0) {
+                return alert('กรุณาติ๊กเลือกพนักงานอย่างน้อย 1 คน');
+            }
+
+            const fieldMap = {
+                ninety_day_expiry: 'bulk_ninety_day_expiry',
+                expiry_date: 'bulk_expiry_date',
+                visa_expiry: 'bulk_visa_expiry',
+                work_permit_expiry: 'bulk_work_permit_expiry',
+                pink_card_expiry: 'bulk_pink_card_expiry',
+                emp_group: 'bulk_emp_group',
+                storage_location: 'bulk_storage_location'
+            };
+
+            const updates = {};
+            for (const [col, inputId] of Object.entries(fieldMap)) {
+                const val = document.getElementById(inputId).value.trim();
+                if (val !== '') updates[col] = val;
+            }
+
+            if (Object.keys(updates).length === 0) {
+                return alert('กรุณากรอกข้อมูลที่ต้องการอัปเดตอย่างน้อย 1 ช่อง');
+            }
+
+            if (!confirm(`ยืนยันอัปเดตข้อมูลพร้อมกันให้พนักงาน ${ids.length} คน?`)) return;
+
+            try {
+                const res = await fetch(`${API_URL}/passports/bulk-update`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids, updates })
+                });
+                const result = await res.json();
+                if (!res.ok) return alert(result.error || 'อัปเดตเป็นชุดไม่สำเร็จ');
+                alert(result.message);
+                closeBulkModal();
+                fetchPassports();
+            } catch (err) {
+                alert('เกิดข้อผิดพลาดในการอัปเดตข้อมูลเป็นชุด');
+            }
+        }
+
+        // ================= ฟังก์ชันเดิมและแจ้งเตือน =================
         function updateBorrowedAlertBadge(data) {
             const borrowedItems = data.filter(item => !item.is_resigned && item.status !== 'Available');
             const overdueCount = borrowedItems.filter(item => getOverdueInfo(item.borrow_due_date).isOverdue).length;
