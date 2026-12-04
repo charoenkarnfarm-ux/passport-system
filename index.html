@@ -622,7 +622,32 @@
         }
 
         function formatText(val) {
-            return val ? val : '-';
+            return (val !== null && val !== undefined && String(val).trim() !== '') ? val : '-';
+        }
+
+        // ตรวจสอบสถานะการลาออกให้ครอบคลุมทั้ง boolean และ text จาก database
+        function checkIsResigned(item) {
+            return item.is_resigned === true || 
+                   item.is_resigned === 'true' || 
+                   item.is_resigned === 't' || 
+                   item.is_resigned === 1 || 
+                   item.is_resigned === '1';
+        }
+
+        // ตรวจสอบว่าพาสปอร์ตถูกยืมออกไปอยู่หรือไม่ (ครอบคลุมทั้ง Available, Borrowed, ภาษาไทย หรือดูจากชื่อผู้ยืม)
+        function checkIsBorrowed(item) {
+            if (checkIsResigned(item)) return false;
+
+            const status = String(item.status || '').trim().toLowerCase();
+            const hasBorrower = Boolean(item.borrower_name && String(item.borrower_name).trim() !== '');
+
+            if (status === 'borrowed' || status === 'ถูกยืมออกไป' || status === 'ยืม' || status === 'ออก') {
+                return true;
+            }
+            if (status !== 'available' && status !== 'อยู่ในตู้' && (hasBorrower || item.borrow_destination || item.borrow_due_date)) {
+                return true;
+            }
+            return false;
         }
 
         function formatBuddhistDate(dateObj) {
@@ -675,13 +700,21 @@
         }
 
         function updateCounts() {
-            const activeCount = allPassportsData.filter(x => !x.is_resigned).length;
-            const resignedCount = allPassportsData.filter(x => x.is_resigned).length;
+            const activeCount = allPassportsData.filter(x => !checkIsResigned(x)).length;
+            const resignedCount = allPassportsData.filter(x => checkIsResigned(x)).length;
             document.getElementById('activeBadgeCount').innerText = `${activeCount} คน`;
             document.getElementById('resignedBadgeCount').innerText = `${resignedCount} คน`;
         }
 
-        // สลับแท็บ พนักงานปัจจุบัน vs ลาออก
+        // แก้ไขให้นับจำนวนคนที่ถูกยืมจริงอย่างถูกต้อง
+        function updateBorrowedAlertBadge(data) {
+            const borrowedItems = data.filter(item => checkIsBorrowed(item));
+            const overdueCount = borrowedItems.filter(item => getOverdueInfo(item.borrow_due_date).isOverdue).length;
+            const badge = document.getElementById('borrowedCountBadge');
+            badge.innerText = overdueCount > 0 ? `${borrowedItems.length} คน (เกินกำหนด ${overdueCount})` : `${borrowedItems.length} คน`;
+            document.getElementById('borrowedAlertBtn').classList.remove('hidden');
+        }
+
         function switchTab(tabName) {
             currentTab = tabName;
             const tabActiveBtn = document.getElementById('tabActiveBtn');
@@ -713,7 +746,6 @@
                     : `<div class="w-16 h-12 rounded bg-indigo-50 text-indigo-500 flex items-center justify-center font-bold text-xs border border-indigo-200 text-center px-1">🪪 ไม่มีรูป</div>`;
 
                 if (currentTab === 'resigned') {
-                    // ตารางฝั่งพนักงานที่ลาออกแล้ว
                     tbody.innerHTML += `
                         <tr class="hover:bg-rose-50/40 transition cursor-pointer" onclick='showDetailById(${item.id})'>
                             <td class="py-3.5 px-4 flex items-center gap-3">
@@ -748,11 +780,11 @@
                         </tr>
                     `;
                 } else {
-                    // ตารางฝั่งพนักงานปัจจุบัน
                     let statusHtml = '';
                     let actionBtns = '';
+                    const isBorrowed = checkIsBorrowed(item);
 
-                    if (item.status === 'Available') {
+                    if (!isBorrowed) {
                         statusHtml = '<span class="bg-green-100 text-green-800 text-xs px-3 py-1 rounded-full font-medium inline-block">🛡️ ตู้เก็บเอกสาร</span>';
                         actionBtns = `
                             <button onclick='openBorrowModalById(${item.id})' class="text-indigo-600 hover:text-indigo-900 font-medium bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition text-xs">ยืมเล่ม</button>
@@ -811,6 +843,49 @@
             document.getElementById('totalCount').innerText = currentTab === 'resigned'
                 ? `🚪 ลาออกทั้งหมด ${data.length} คน`
                 : `📊 พนักงานปัจจุบัน ${data.length} คน`;
+        }
+
+        function openBorrowedModal() {
+            const modal = document.getElementById('borrowedAlertModal');
+            const tbody = document.getElementById('borrowedAlertTableBody');
+            tbody.innerHTML = '';
+
+            const borrowedItems = allPassportsData.filter(item => checkIsBorrowed(item));
+
+            borrowedItems.forEach(item => {
+                const overdue = getOverdueInfo(item.borrow_due_date);
+                const dueBadge = overdue.isOverdue
+                    ? `<div class="font-semibold text-red-700">${formatText(item.borrow_due_date)}</div><span class="bg-red-100 text-red-800 text-[10px] px-2 py-0.5 rounded-full font-semibold">🚨 เกินกำหนด ${overdue.overdueDays} วัน</span>`
+                    : `<div class="font-medium text-gray-800">${formatText(item.borrow_due_date)}</div><span class="bg-amber-100 text-amber-800 text-[10px] px-2 py-0.5 rounded-full">กำลังยืม</span>`;
+
+                tbody.innerHTML += `
+                    <tr class="${overdue.isOverdue ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-gray-50'}">
+                        <td class="p-3 font-medium">${item.emp_name}<br><span class="text-xs text-gray-500">${item.emp_code || '-'} • ${item.passport_no}</span></td>
+                        <td class="p-3">
+                            <span class="font-medium text-indigo-950">${formatText(item.borrower_name)}</span>
+                            <div class="text-[11px] text-gray-500">ยืมเมื่อ: ${formatText(item.borrow_date)}</div>
+                        </td>
+                        <td class="p-3 text-gray-700">${formatText(item.borrow_destination)}</td>
+                        <td class="p-3">${dueBadge}</td>
+                        <td class="p-3 text-center">
+                            <button onclick="closeBorrowedModal(); returnItem(${item.id})" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs transition shadow-sm">รับคืนเข้าตู้</button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            if (borrowedItems.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-gray-500">พาสปอร์ตทุกเล่มอยู่ในตู้เก็บเอกสารครบถ้วน</td></tr>`;
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBorrowedModal() {
+            const modal = document.getElementById('borrowedAlertModal');
+            modal.classList.remove('flex');
+            modal.classList.add('hidden');
         }
 
         async function revertResignation(id) {
@@ -947,13 +1022,189 @@
             }
         }
 
+        // Modal อัปเดตเป็นชุด (Bulk Update)
+        function openBulkModal() {
+            document.getElementById('bulkUpdateForm').reset();
+            bulkSelectedIds = new Set();
+
+            const selectEl = document.getElementById('bulkGroupFilter');
+            const groups = [...new Set(
+                allPassportsData
+                    .filter(item => !checkIsResigned(item) && item.emp_group && String(item.emp_group).trim() !== '')
+                    .map(item => String(item.emp_group).trim())
+            )].sort((a, b) => a.localeCompare(b, 'th'));
+
+            selectEl.innerHTML = `<option value="__ALL__">-- ทุกกลุ่ม / ทุกมติ --</option>` +
+                groups.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+
+            renderBulkCandidateList();
+            const modal = document.getElementById('bulkUpdateModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeBulkModal() {
+            const modal = document.getElementById('bulkUpdateModal');
+            modal.classList.remove('flex');
+            modal.classList.add('hidden');
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function getBulkFilteredCandidates() {
+            const selectedGroup = document.getElementById('bulkGroupFilter').value;
+            const keyword = document.getElementById('bulkSearchInput').value.trim().toLowerCase();
+
+            return allPassportsData.filter(item => {
+                if (checkIsResigned(item)) return false;
+                if (selectedGroup !== '__ALL__' && String(item.emp_group || '').trim() !== selectedGroup) return false;
+                if (!keyword) return true;
+                return (
+                    (item.emp_name && item.emp_name.toLowerCase().includes(keyword)) ||
+                    (item.emp_code && item.emp_code.toLowerCase().includes(keyword)) ||
+                    (item.passport_no && item.passport_no.toLowerCase().includes(keyword)) ||
+                    (item.emp_group && item.emp_group.toLowerCase().includes(keyword))
+                );
+            });
+        }
+
+        function renderBulkCandidateList() {
+            const listEl = document.getElementById('bulkCandidateList');
+            const candidates = getBulkFilteredCandidates();
+            document.getElementById('bulkVisibleCount').innerText = candidates.length;
+
+            if (candidates.length === 0) {
+                listEl.innerHTML = `<div class="p-4 text-center text-gray-500 text-xs">ไม่พบรายชื่อพนักงานตามเงื่อนไขที่เลือก</div>`;
+                document.getElementById('bulkSelectAllCheckbox').checked = false;
+                updateBulkSelectedCounter();
+                return;
+            }
+
+            listEl.innerHTML = candidates.map(item => {
+                const checked = bulkSelectedIds.has(item.id) ? 'checked' : '';
+                return `
+                    <label class="flex items-center justify-between px-3.5 py-2 hover:bg-violet-50/50 cursor-pointer text-xs gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <input type="checkbox" ${checked} onchange="toggleBulkSingle(${item.id}, this.checked)" class="rounded text-violet-600">
+                            <div class="truncate">
+                                <span class="font-semibold text-gray-900">${escapeHtml(item.emp_name)}</span>
+                                <span class="text-gray-500">(${escapeHtml(item.emp_code || '-')}) • ${escapeHtml(item.passport_no || '-')}</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3 shrink-0 text-[11px]">
+                            <span class="text-purple-700 bg-purple-50 px-2 py-0.5 rounded">${escapeHtml(item.emp_group || 'ทั่วไป')}</span>
+                            <span class="text-gray-600 font-mono">90วัน: <b>${escapeHtml(item.ninety_day_expiry || '-')}</b></span>
+                        </div>
+                    </label>
+                `;
+            }).join('');
+
+            const allVisibleChecked = candidates.every(item => bulkSelectedIds.has(item.id));
+            document.getElementById('bulkSelectAllCheckbox').checked = allVisibleChecked;
+            updateBulkSelectedCounter();
+        }
+
+        function toggleBulkSingle(id, checked) {
+            if (checked) bulkSelectedIds.add(id);
+            else bulkSelectedIds.delete(id);
+
+            const candidates = getBulkFilteredCandidates();
+            document.getElementById('bulkSelectAllCheckbox').checked =
+                candidates.length > 0 && candidates.every(item => bulkSelectedIds.has(item.id));
+            updateBulkSelectedCounter();
+        }
+
+        function toggleSelectAllBulk(checked) {
+            const candidates = getBulkFilteredCandidates();
+            candidates.forEach(item => {
+                if (checked) bulkSelectedIds.add(item.id);
+                else bulkSelectedIds.delete(item.id);
+            });
+            renderBulkCandidateList();
+        }
+
+        function updateBulkSelectedCounter() {
+            document.getElementById('bulkSelectedCount').innerText = bulkSelectedIds.size;
+        }
+
+        function applyPlus90Days(mode) {
+            let baseDate = new Date();
+            baseDate.setHours(0, 0, 0, 0);
+
+            if (mode === 'from_current_ninety') {
+                const firstId = [...bulkSelectedIds][0];
+                const firstItem = allPassportsData.find(x => x.id === firstId);
+                const parsed = firstItem ? parseDateString(firstItem.ninety_day_expiry) : null;
+                if (!parsed) {
+                    alert('พนักงานที่เลือกคนแรกยังไม่มีวันครบกำหนด 90 วันเดิม ระบบจะนับจากวันนี้แทน');
+                } else {
+                    baseDate = parsed;
+                }
+            }
+
+            const nextDate = new Date(baseDate.getTime());
+            nextDate.setDate(nextDate.getDate() + 90);
+            document.getElementById('bulk_ninety_day_expiry').value = formatBuddhistDate(nextDate);
+        }
+
+        async function submitBulkUpdate(event) {
+            event.preventDefault();
+            const ids = [...bulkSelectedIds];
+            if (ids.length === 0) {
+                return alert('กรุณาติ๊กเลือกพนักงานอย่างน้อย 1 คน');
+            }
+
+            const fieldMap = {
+                ninety_day_expiry: 'bulk_ninety_day_expiry',
+                expiry_date: 'bulk_expiry_date',
+                visa_expiry: 'bulk_visa_expiry',
+                work_permit_expiry: 'bulk_work_permit_expiry',
+                pink_card_expiry: 'bulk_pink_card_expiry',
+                emp_group: 'bulk_emp_group',
+                storage_location: 'bulk_storage_location'
+            };
+
+            const updates = {};
+            for (const [col, inputId] of Object.entries(fieldMap)) {
+                const val = document.getElementById(inputId).value.trim();
+                if (val !== '') updates[col] = val;
+            }
+
+            if (Object.keys(updates).length === 0) {
+                return alert('กรุณากรอกข้อมูลที่ต้องการอัปเดตอย่างน้อย 1 ช่อง');
+            }
+
+            if (!confirm(`ยืนยันอัปเดตข้อมูลพร้อมกันให้พนักงาน ${ids.length} คน?`)) return;
+
+            try {
+                const res = await fetch(`${API_URL}/passports/bulk-update`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids, updates })
+                });
+                const result = await res.json();
+                if (!res.ok) return alert(result.error || 'อัปเดตเป็นชุดไม่สำเร็จ');
+                alert(result.message);
+                closeBulkModal();
+                fetchPassports();
+            } catch (err) {
+                alert('เกิดข้อผิดพลาดในการอัปเดตข้อมูลเป็นชุด');
+            }
+        }
+
         function checkStartupAlerts(data) {
             let expiredCount = 0;
             let nearExpireCount = 0;
             const today = new Date();
             today.setHours(0, 0, 0, 0);
 
-            data.filter(item => !item.is_resigned).forEach(item => {
+            data.filter(item => !checkIsResigned(item)).forEach(item => {
                 const dates = [
                     parseDateString(item.expiry_date),
                     parseDateString(item.visa_expiry),
@@ -1070,7 +1321,7 @@
             document.getElementById('edit_social_security_no').value = item.social_security_no || '';
             document.getElementById('edit_storage_location').value = item.storage_location || '';
             document.getElementById('edit_photo_url').value = item.photo_url || '';
-            document.getElementById('edit_is_resigned').checked = Boolean(item.is_resigned);
+            document.getElementById('edit_is_resigned').checked = checkIsResigned(item);
             document.getElementById('edit_resigned_date').value = item.resigned_date || '';
             document.getElementById('edit_resign_note').value = item.resign_note || '';
 
@@ -1137,7 +1388,7 @@
             const today = new Date();
             today.setHours(0, 0, 0, 0);
 
-            const activePassports = allPassportsData.filter(item => !item.is_resigned);
+            const activePassports = allPassportsData.filter(item => !checkIsResigned(item));
 
             activePassports.forEach(item => {
                 const dates = [
@@ -1208,20 +1459,22 @@
             const modal = document.getElementById('detailModal');
             const content = document.getElementById('modalContent');
             const overdue = getOverdueInfo(item.borrow_due_date);
+            const isBorrowed = checkIsBorrowed(item);
+            const isResigned = checkIsResigned(item);
 
             let photoHtml = item.photo_url 
                 ? `<img src="${item.photo_url}" alt="ID Card" class="w-36 h-24 rounded-lg object-cover border-2 border-indigo-200 shadow-md mx-auto mb-3 cursor-pointer hover:opacity-90" onclick='openImageZoom("${item.photo_url}")'>`
                 : `<div class="w-36 h-24 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center font-bold text-sm border-2 border-indigo-200 mx-auto mb-3 text-center px-2">🪪 ไม่มีรูปภาพบัตร</div>`;
 
             let borrowSection = '';
-            if (item.is_resigned) {
+            if (isResigned) {
                 borrowSection = `
                     <div class="font-bold text-rose-700 mt-3 mb-1 text-xs uppercase border-b pb-1">🚪 สถานะการลาออก</div>
                     <div class="flex justify-between"><span class="text-gray-500">สถานะพนักงาน:</span> <span class="font-semibold text-rose-700">ลาออกแล้ว</span></div>
                     <div class="flex justify-between"><span class="text-gray-500">วันที่ลาออก:</span> <span class="font-medium">${formatText(item.resigned_date)}</span></div>
                     <div class="flex justify-between"><span class="text-gray-500">หมายเหตุเอกสาร:</span> <span class="font-medium">${formatText(item.resign_note)}</span></div>
                 `;
-            } else if (item.status !== 'Available') {
+            } else if (isBorrowed) {
                 borrowSection = `
                     <div class="font-bold text-amber-700 mt-3 mb-1 text-xs uppercase border-b pb-1">📤 ข้อมูลการยืมปัจจุบัน</div>
                     <div class="flex justify-between"><span class="text-gray-500">วันที่ยืม:</span> <span class="font-semibold text-gray-900">${formatText(item.borrow_date)}</span></div>
@@ -1317,9 +1570,10 @@
             const input = document.getElementById('searchBox').value.trim().toLowerCase();
 
             const filtered = allPassportsData.filter(item => {
-                // กรองแท็บปัจจุบัน
-                if (currentTab === 'active' && item.is_resigned) return false;
-                if (currentTab === 'resigned' && !item.is_resigned) return false;
+                const isResigned = checkIsResigned(item);
+
+                if (currentTab === 'active' && isResigned) return false;
+                if (currentTab === 'resigned' && !isResigned) return false;
 
                 if (!input) return true;
                 return (
