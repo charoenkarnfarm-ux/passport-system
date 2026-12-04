@@ -117,26 +117,27 @@ app.put('/api/passports/:id', async (req, res) => {
   }
 });
 
-// 4. บันทึกการยืมพาสปอร์ต (ผู้ยืม, สถานที่/เหตุผล, กำหนดวันคืน)
+// 4. บันทึกการยืมพาสปอร์ต (วันที่ยืม, ผู้ยืม, สถานที่/วัตถุประสงค์, กำหนดคืน)
 app.post('/api/borrow', async (req, res) => {
   try {
-    const { passport_id, borrower_name, borrow_destination, purpose, due_date, borrow_due_date } = req.body;
+    const { passport_id, borrower_name, borrow_destination, purpose, borrow_date, due_date, borrow_due_date } = req.body;
     const destination = borrow_destination || purpose || '';
     const due = borrow_due_date || due_date || '';
 
     if (!passport_id || !borrower_name || !destination || !due) {
-      return res.status(400).json({ error: 'กรุณากรอกข้อมูลผู้ยืม วัตถุประสงค์/สถานที่ และกำหนดคืนให้ครบถ้วน' });
+      return res.status(400).json({ error: 'กรุณากรอกข้อมูลวันที่ยืม ผู้ยืม วัตถุประสงค์ และกำหนดคืนให้ครบถ้วน' });
     }
 
     await pool.query(
       `UPDATE passports
        SET status = 'Borrowed',
-           borrower_name = $1,
-           borrow_destination = $2,
-           borrow_due_date = $3,
+           borrow_date = $1,
+           borrower_name = $2,
+           borrow_destination = $3,
+           borrow_due_date = $4,
            borrowed_at = NOW()
-       WHERE id = $4`,
-      [borrower_name.trim(), destination.trim(), due.trim(), passport_id]
+       WHERE id = $5`,
+      [borrow_date ? borrow_date.trim() : null, borrower_name.trim(), destination.trim(), due.trim(), passport_id]
     );
 
     res.json({ message: 'บันทึกการยืมพาสปอร์ตเรียบร้อยแล้ว' });
@@ -157,6 +158,7 @@ app.post('/api/return', async (req, res) => {
     await pool.query(
       `UPDATE passports
        SET status = 'Available',
+           borrow_date = NULL,
            borrower_name = NULL,
            borrow_destination = NULL,
            borrow_due_date = NULL,
@@ -186,6 +188,7 @@ app.post('/api/resign', async (req, res) => {
            resigned_date = $1,
            resign_note = $2,
            status = 'Available',
+           borrow_date = NULL,
            borrower_name = NULL,
            borrow_destination = NULL,
            borrow_due_date = NULL,
