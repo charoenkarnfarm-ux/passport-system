@@ -15,10 +15,9 @@ const pool = new Pool({
 
 // Middleware
 app.use(express.json());
-// ใช้โฟลเดอร์หลักปัจจุบันเป็นที่เก็บไฟล์ Static (เช่น index.html, CSS, JS)
 app.use(express.static(path.join(__dirname)));
 
-// ทดสอบการเชื่อมต่อฐานข้อมูลตอนเริ่มเซิร์ฟเวอร์
+// ตรวจสอบการเชื่อมต่อ Database
 pool.connect((err, client, release) => {
   if (err) {
     console.error('Database Error:', err.stack);
@@ -30,10 +29,10 @@ pool.connect((err, client, release) => {
 
 // ================= API Endpoints =================
 
-// 1. ดึงข้อมูลพาสปอร์ตทั้งหมด (เรียงตามรหัสพนักงาน emp_code จากน้อยไปมาก)
+// 1. ดึงข้อมูลพาสปอร์ตทั้งหมด (เรียงตามรหัสพนักงาน)
 app.get('/api/passports', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM passports ORDER BY emp_code ASC');
+    const result = await pool.query('SELECT * FROM passports ORDER BY emp_code ASC NULLS LAST, id ASC');
     res.json(result.rows);
   } catch (err) {
     console.error('Error fetching passports:', err);
@@ -41,7 +40,7 @@ app.get('/api/passports', async (req, res) => {
   }
 });
 
-// 2. เพิ่มข้อมูลพาสปอร์ตใหม่ (POST /api/passports)
+// 2. เพิ่มข้อมูลพนักงานใหม่
 app.post('/api/passports', async (req, res) => {
   try {
     const {
@@ -56,8 +55,8 @@ app.post('/api/passports', async (req, res) => {
         emp_name, emp_code, department, emp_group, passport_no,
         expiry_date, visa_expiry, work_permit_expiry, pink_card_expiry,
         ninety_day_expiry, birth_date, social_security_no, storage_location,
-        photo_url, status, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+        photo_url, status, is_resigned, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, FALSE, NOW())
       RETURNING *;
     `;
 
@@ -76,7 +75,7 @@ app.post('/api/passports', async (req, res) => {
   }
 });
 
-// 3. แก้ไขข้อมูลพาสปอร์ต (PUT /api/passports/:id)
+// 3. แก้ไขข้อมูลพนักงานและเอกสาร
 app.put('/api/passports/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -84,7 +83,7 @@ app.put('/api/passports/:id', async (req, res) => {
       emp_name, emp_code, department, emp_group, passport_no,
       expiry_date, visa_expiry, work_permit_expiry, pink_card_expiry,
       ninety_day_expiry, birth_date, social_security_no, storage_location,
-      photo_url
+      photo_url, is_resigned, resigned_date, resign_note
     } = req.body;
 
     const queryText = `
@@ -92,15 +91,22 @@ app.put('/api/passports/:id', async (req, res) => {
         emp_name = $1, emp_code = $2, department = $3, emp_group = $4, passport_no = $5,
         expiry_date = $6, visa_expiry = $7, work_permit_expiry = $8, pink_card_expiry = $9,
         ninety_day_expiry = $10, birth_date = $11, social_security_no = $12, storage_location = $13,
-        photo_url = $14
-      WHERE id = $15;
+        photo_url = $14,
+        is_resigned = COALESCE($15, is_resigned),
+        resigned_date = COALESCE($16, resigned_date),
+        resign_note = COALESCE($17, resign_note)
+      WHERE id = $18;
     `;
 
     const values = [
       emp_name, emp_code, department, emp_group, passport_no,
       expiry_date || null, visa_expiry || null, work_permit_expiry || null,
       pink_card_expiry || null, ninety_day_expiry || null, birth_date || null,
-      social_security_no, storage_location, photo_url, id
+      social_security_no, storage_location, photo_url,
+      typeof is_resigned === 'boolean' ? is_resigned : null,
+      resigned_date !== undefined ? resigned_date : null,
+      resign_note !== undefined ? resign_note : null,
+      id
     ];
 
     await pool.query(queryText, values);
@@ -111,31 +117,91 @@ app.put('/api/passports/:id', async (req, res) => {
   }
 });
 
-// 4. บันทึกการยืมพาสปอร์ต (POST /api/borrow)
+// 4. บันทึกการยืมพาสปอร์ต (ผู้ยืม, สถานที่/เหตุผล, กำหนดวันคืน)
 app.post('/api/borrow', async (req, res) => {
   try {
-    const { passport_id } = req.body;
-    await pool.query("UPDATE passports SET status = 'Borrowed' WHERE id = $1", [passport_id]);
-    res.json({ message: 'บันทึกการยืมเรียบร้อยแล้ว' });
+    const { passport_id, borrower_name, borrow_destination, purpose, due_date, borrow_due_date } = req.body;
+    const destination = borrow_destination || purpose || '';
+    const due = borrow_due_date || due_date || '';
+
+    if (!passport_id || !borrower_name || !destination || !due) {
+      return res.status(400).json({ error: 'กรุณากรอกข้อมูลผู้ยืม วัตถุประสงค์/สถานที่ และกำหนดคืนให้ครบถ้วน' });
+    }
+
+    await pool.query(
+      `UPDATE passports
+       SET status = 'Borrowed',
+           borrower_name = $1,
+           borrow_destination = $2,
+           borrow_due_date = $3,
+           borrowed_at = NOW()
+       WHERE id = $4`,
+      [borrower_name.trim(), destination.trim(), due.trim(), passport_id]
+    );
+
+    res.json({ message: 'บันทึกการยืมพาสปอร์ตเรียบร้อยแล้ว' });
   } catch (err) {
-    console.error('Error borrowing:', err);
+    console.error('Error borrowing passport:', err);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 
-// 5. บันทึกการคืนพาสปอร์ต (POST /api/return)
+// 5. บันทึกการรับคืนพาสปอร์ตเข้าตู้
 app.post('/api/return', async (req, res) => {
   try {
     const { passport_id } = req.body;
-    await pool.query("UPDATE passports SET status = 'Available' WHERE id = $1", [passport_id]);
-    res.json({ message: 'รับคืนพาสปอร์ตเข้าตู้เรียบร้อยแล้ว' });
+    if (!passport_id) {
+      return res.status(400).json({ error: 'ไม่พบรหัสพาสปอร์ต' });
+    }
+
+    await pool.query(
+      `UPDATE passports
+       SET status = 'Available',
+           borrower_name = NULL,
+           borrow_destination = NULL,
+           borrow_due_date = NULL,
+           borrowed_at = NULL
+       WHERE id = $1`,
+      [passport_id]
+    );
+
+    res.json({ message: 'รับคืนพาสปอร์ตเข้าตู้เซฟเรียบร้อยแล้ว' });
   } catch (err) {
-    console.error('Error returning:', err);
+    console.error('Error returning passport:', err);
     res.status(500).json({ error: 'Internal Server Error' });
   }
 });
 
-// เสิร์ฟหน้า index.html หลัก
+// 6. บันทึกสถานะพนักงานลาออก
+app.post('/api/resign', async (req, res) => {
+  try {
+    const { passport_id, resigned_date, resign_note } = req.body;
+    if (!passport_id) {
+      return res.status(400).json({ error: 'ไม่พบรหัสพนักงาน' });
+    }
+
+    await pool.query(
+      `UPDATE passports
+       SET is_resigned = TRUE,
+           resigned_date = $1,
+           resign_note = $2,
+           status = 'Available',
+           borrower_name = NULL,
+           borrow_destination = NULL,
+           borrow_due_date = NULL,
+           borrowed_at = NULL
+       WHERE id = $3`,
+      [resigned_date || null, resign_note || null, passport_id]
+    );
+
+    res.json({ message: 'บันทึกสถานะพนักงานลาออกเรียบร้อยแล้ว' });
+  } catch (err) {
+    console.error('Error recording resignation:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// เสิร์ฟหน้า index.html
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
