@@ -204,6 +204,67 @@ app.post('/api/resign', async (req, res) => {
   }
 });
 
+// 7. อัปเดตข้อมูลเป็นชุดตามรายการ ID ที่เลือก (เช่น ต่อ 90 วัน หรือต่อเอกสารตามมติ)
+app.post('/api/passports/bulk-update', async (req, res) => {
+  try {
+    const { ids, updates } = req.body;
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'กรุณาเลือกรายชื่อพนักงานอย่างน้อย 1 คน' });
+    }
+
+    const numericIds = ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0);
+    if (numericIds.length === 0) {
+      return res.status(400).json({ error: 'รหัสพนักงานไม่ถูกต้อง' });
+    }
+
+    const allowedFields = [
+      'ninety_day_expiry',
+      'expiry_date',
+      'visa_expiry',
+      'work_permit_expiry',
+      'pink_card_expiry',
+      'emp_group',
+      'storage_location'
+    ];
+
+    const setClauses = [];
+    const values = [numericIds];
+
+    if (updates && typeof updates === 'object') {
+      for (const field of allowedFields) {
+        if (Object.prototype.hasOwnProperty.call(updates, field)) {
+          const rawVal = updates[field];
+          if (typeof rawVal === 'string' && rawVal.trim() !== '') {
+            values.push(rawVal.trim());
+            setClauses.push(`${field} = $${values.length}`);
+          }
+        }
+      }
+    }
+
+    if (setClauses.length === 0) {
+      return res.status(400).json({ error: 'กรุณาระบุข้อมูลที่ต้องการอัปเดตอย่างน้อย 1 ช่อง' });
+    }
+
+    const queryText = `
+      UPDATE passports
+      SET ${setClauses.join(', ')}
+      WHERE id = ANY($1::int[])
+      RETURNING id;
+    `;
+
+    const result = await pool.query(queryText, values);
+    res.json({
+      message: `อัปเดตข้อมูลพร้อมกันเรียบร้อยแล้ว (${result.rowCount} คน)`,
+      updatedCount: result.rowCount
+    });
+  } catch (err) {
+    console.error('Error bulk updating passports:', err);
+    res.status(500).json({ error: 'Internal Server Error', details: err.message });
+  }
+});
+
 // เสิร์ฟหน้า index.html
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
