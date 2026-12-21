@@ -588,6 +588,7 @@
     <script>
         const API_URL = '/api';
         let allPassportsData = [];
+        let isDataLoaded = false;
         let html5QrCode = null;
         let currentTab = 'active'; // 'active' หรือ 'resigned'
         let bulkSelectedIds = new Set();
@@ -595,6 +596,19 @@
         const SUPABASE_URL = 'https://tdwcsmvqufvbotzbssuq.supabase.co'; 
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRkd2NzbXZxdWZ2Ym90emJzc3VxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQxMjkzNTksImV4cCI6MjEwOTcwNTM1OX0.EIp4kwdpLzJTa1wh7-SdOFjqomuZ335fnylByYrxxgw'; 
         const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatText(val) {
+            return (val !== null && val !== undefined && String(val).trim() !== '') ? escapeHtml(val) : '-';
+        }
 
         async function uploadImageToSupabase(fileInputId) {
             const fileInput = document.getElementById(fileInputId);
@@ -621,11 +635,6 @@
             return publicUrlData.publicUrl;
         }
 
-        function formatText(val) {
-            return (val !== null && val !== undefined && String(val).trim() !== '') ? val : '-';
-        }
-
-        // ตรวจสอบสถานะการลาออกให้ครอบคลุมทั้ง boolean และ text จาก database
         function checkIsResigned(item) {
             return item.is_resigned === true || 
                    item.is_resigned === 'true' || 
@@ -634,7 +643,6 @@
                    item.is_resigned === '1';
         }
 
-        // ตรวจสอบว่าพาสปอร์ตถูกยืมออกไปอยู่หรือไม่ (ครอบคลุมทั้ง Available, Borrowed, ภาษาไทย หรือดูจากชื่อผู้ยืม)
         function checkIsBorrowed(item) {
             if (checkIsResigned(item)) return false;
 
@@ -687,15 +695,30 @@
 
         async function fetchPassports() {
             try {
+                if (window.location.protocol === 'file:') {
+                    document.getElementById('totalCount').innerText = "⚠️ กรุณาเปิดผ่าน http://localhost:10000";
+                    return;
+                }
+
                 const res = await fetch(`${API_URL}/passports`);
-                allPassportsData = await res.json();
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data.details || data.error || `HTTP ${res.status}`);
+                }
+                if (!Array.isArray(data)) {
+                    throw new Error('รูปแบบข้อมูลจาก Server ไม่ถูกต้อง');
+                }
+
+                allPassportsData = data;
+                isDataLoaded = true;
                 updateCounts();
                 filterTable();
                 updateBorrowedAlertBadge(allPassportsData);
                 checkStartupAlerts(allPassportsData);
             } catch (err) {
-                console.error("Failed to load passports", err);
-                document.getElementById('totalCount').innerText = "⚠️ ไม่สามารถเชื่อมต่อกับ Server ได้";
+                console.error("Failed to load passports:", err);
+                document.getElementById('totalCount').innerText = `⚠️ เชื่อมต่อผิดพลาด: ${err.message}`;
             }
         }
 
@@ -706,7 +729,6 @@
             document.getElementById('resignedBadgeCount').innerText = `${resignedCount} คน`;
         }
 
-        // แก้ไขให้นับจำนวนคนที่ถูกยืมจริงอย่างถูกต้อง
         function updateBorrowedAlertBadge(data) {
             const borrowedItems = data.filter(item => checkIsBorrowed(item));
             const overdueCount = borrowedItems.filter(item => getOverdueInfo(item.borrow_due_date).isOverdue).length;
@@ -741,8 +763,9 @@
             tbody.innerHTML = '';
 
             data.forEach(item => {
+                const safePhotoUrl = escapeHtml(item.photo_url);
                 let photoHtml = item.photo_url 
-                    ? `<img src="${item.photo_url}" alt="ID Card" class="w-16 h-12 rounded object-cover border border-gray-300 shadow-sm cursor-pointer hover:opacity-80 hover:scale-105 transition transform" title="คลิกเพื่อขยายรูปภาพ" onclick='event.stopPropagation(); openImageZoom("${item.photo_url}")'>`
+                    ? `<img src="${safePhotoUrl}" alt="ID Card" class="w-16 h-12 rounded object-cover border border-gray-300 shadow-sm cursor-pointer hover:opacity-80 hover:scale-105 transition transform" title="คลิกเพื่อขยายรูปภาพ" onclick='event.stopPropagation(); openImageZoom("${safePhotoUrl}")'>`
                     : `<div class="w-16 h-12 rounded bg-indigo-50 text-indigo-500 flex items-center justify-center font-bold text-xs border border-indigo-200 text-center px-1">🪪 ไม่มีรูป</div>`;
 
                 if (currentTab === 'resigned') {
@@ -751,14 +774,14 @@
                             <td class="py-3.5 px-4 flex items-center gap-3">
                                 ${photoHtml}
                                 <div>
-                                    <div class="font-medium text-gray-950">${item.emp_name}</div>
-                                    <div class="text-xs text-gray-500">${item.emp_code || '-'} • ${item.department || '-'}</div>
+                                    <div class="font-medium text-gray-950">${escapeHtml(item.emp_name)}</div>
+                                    <div class="text-xs text-gray-500">${escapeHtml(item.emp_code || '-')} • ${escapeHtml(item.department || '-')}</div>
                                 </div>
                             </td>
                             <td class="py-3.5 px-4">
-                                <div class="font-mono text-gray-700 font-medium">${item.passport_no}</div>
-                                <div class="text-xs text-indigo-600 font-medium mt-0.5">📍 ที่เก็บเดิม: ${item.storage_location || 'ไม่ระบุ'}</div>
-                                <div class="text-xs text-purple-600 font-medium">🏷️ มติ/กลุ่มเดิม: ${item.emp_group || '-'}</div>
+                                <div class="font-mono text-gray-700 font-medium">${escapeHtml(item.passport_no)}</div>
+                                <div class="text-xs text-indigo-600 font-medium mt-0.5">📍 ที่เก็บเดิม: ${escapeHtml(item.storage_location || 'ไม่ระบุ')}</div>
+                                <div class="text-xs text-purple-600 font-medium">🏷️ มติ/กลุ่มเดิม: ${escapeHtml(item.emp_group || '-')}</div>
                             </td>
                             <td class="py-3.5 px-4 text-xs">
                                 <span class="bg-rose-100 text-rose-800 text-xs px-2.5 py-0.5 rounded-full font-semibold">🚪 ลาออกแล้ว</span>
@@ -766,7 +789,7 @@
                             </td>
                             <td class="py-3.5 px-4 text-xs text-gray-700">
                                 <div class="p-2 bg-gray-50 rounded-lg border border-gray-200/80">
-                                    ${item.resign_note ? `📌 ${item.resign_note}` : '<span class="text-gray-400">ไม่มีการระบุหมายเหตุ</span>'}
+                                    ${item.resign_note ? `📌 ${escapeHtml(item.resign_note)}` : '<span class="text-gray-400">ไม่มีการระบุหมายเหตุ</span>'}
                                 </div>
                             </td>
                             <td class="py-3.5 px-4 text-center space-x-1.5 whitespace-nowrap no-print" onclick="event.stopPropagation()">
@@ -811,14 +834,14 @@
                             <td class="py-3.5 px-4 flex items-center gap-3">
                                 ${photoHtml}
                                 <div>
-                                    <div class="font-medium text-gray-950 hover:text-indigo-600">${item.emp_name}</div>
-                                    <div class="text-xs text-gray-500">${item.emp_code || '-'} • ${item.department || '-'}</div>
+                                    <div class="font-medium text-gray-950 hover:text-indigo-600">${escapeHtml(item.emp_name)}</div>
+                                    <div class="text-xs text-gray-500">${escapeHtml(item.emp_code || '-')} • ${escapeHtml(item.department || '-')}</div>
                                 </div>
                             </td>
                             <td class="py-3.5 px-4">
-                                <div class="font-mono text-gray-700 font-medium">${item.passport_no}</div>
-                                <div class="text-xs text-indigo-600 font-medium mt-0.5">📍 ที่เก็บ: ${item.storage_location || 'ยังไม่ระบุ'}</div>
-                                <div class="text-xs text-purple-600 font-medium">🏷️ กลุ่ม: ${item.emp_group || 'ทั่วไป'}</div>
+                                <div class="font-mono text-gray-700 font-medium">${escapeHtml(item.passport_no)}</div>
+                                <div class="text-xs text-indigo-600 font-medium mt-0.5">📍 ที่เก็บ: ${escapeHtml(item.storage_location || 'ยังไม่ระบุ')}</div>
+                                <div class="text-xs text-purple-600 font-medium">🏷️ กลุ่ม: ${escapeHtml(item.emp_group || 'ทั่วไป')}</div>
                             </td>
                             <td class="py-3.5 px-4 text-xs text-gray-600">
                                 <div>📖 เล่ม: <span class="font-medium">${formatText(item.expiry_date)}</span></div>
@@ -860,7 +883,7 @@
 
                 tbody.innerHTML += `
                     <tr class="${overdue.isOverdue ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-gray-50'}">
-                        <td class="p-3 font-medium">${item.emp_name}<br><span class="text-xs text-gray-500">${item.emp_code || '-'} • ${item.passport_no}</span></td>
+                        <td class="p-3 font-medium">${escapeHtml(item.emp_name)}<br><span class="text-xs text-gray-500">${escapeHtml(item.emp_code || '-')} • ${escapeHtml(item.passport_no)}</span></td>
                         <td class="p-3">
                             <span class="font-medium text-indigo-950">${formatText(item.borrower_name)}</span>
                             <div class="text-[11px] text-gray-500">ยืมเมื่อ: ${formatText(item.borrow_date)}</div>
@@ -905,10 +928,13 @@
                         })
                     });
                     const result = await res.json();
+                    if (!res.ok) {
+                        return alert(`อัปเดตไม่สำเร็จ: ${result.details || result.error || 'เกิดข้อผิดพลาด'}`);
+                    }
                     alert(result.message);
                     fetchPassports();
                 } catch (err) {
-                    alert('เกิดข้อผิดพลาดในการดึงข้อมูลกลับ');
+                    alert('เกิดข้อผิดพลาดในการดึงข้อมูลกลับ: ' + err.message);
                 }
             }
         }
@@ -958,25 +984,30 @@
                     body: JSON.stringify(payload)
                 });
                 const result = await res.json();
-                if (!res.ok) return alert(result.error || 'บันทึกการยืมไม่สำเร็จ');
+                if (!res.ok) return alert(result.details || result.error || 'บันทึกการยืมไม่สำเร็จ');
                 alert(result.message);
                 closeBorrowModal();
                 fetchPassports();
             } catch (err) {
-                alert('เกิดข้อผิดพลาดในการบันทึกการยืม');
+                alert('เกิดข้อผิดพลาดในการบันทึกการยืม: ' + err.message);
             }
         }
 
         async function returnItem(id) {
             if (confirm("ยืนยันรับพาสปอร์ตคืนเข้าตู้เซฟ?")) {
-                const res = await fetch(`${API_URL}/return`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ passport_id: id })
-                });
-                const result = await res.json();
-                alert(result.message);
-                fetchPassports();
+                try {
+                    const res = await fetch(`${API_URL}/return`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ passport_id: id })
+                    });
+                    const result = await res.json();
+                    if (!res.ok) return alert(result.details || result.error || 'รับคืนไม่สำเร็จ');
+                    alert(result.message);
+                    fetchPassports();
+                } catch (err) {
+                    alert('เกิดข้อผิดพลาดในการรับคืน: ' + err.message);
+                }
             }
         }
 
@@ -1013,12 +1044,12 @@
                     body: JSON.stringify(payload)
                 });
                 const result = await res.json();
-                if (!res.ok) return alert(result.error || 'บันทึกการลาออกไม่สำเร็จ');
+                if (!res.ok) return alert(result.details || result.error || 'บันทึกการลาออกไม่สำเร็จ');
                 alert(result.message);
                 closeResignModal();
                 fetchPassports();
             } catch (err) {
-                alert('เกิดข้อผิดพลาดในการบันทึกสถานะลาออก');
+                alert('เกิดข้อผิดพลาดในการบันทึกสถานะลาออก: ' + err.message);
             }
         }
 
@@ -1047,14 +1078,6 @@
             const modal = document.getElementById('bulkUpdateModal');
             modal.classList.remove('flex');
             modal.classList.add('hidden');
-        }
-
-        function escapeHtml(str) {
-            return String(str || '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
         }
 
         function getBulkFilteredCandidates() {
@@ -1189,12 +1212,12 @@
                     body: JSON.stringify({ ids, updates })
                 });
                 const result = await res.json();
-                if (!res.ok) return alert(result.error || 'อัปเดตเป็นชุดไม่สำเร็จ');
+                if (!res.ok) return alert(result.details || result.error || 'อัปเดตเป็นชุดไม่สำเร็จ');
                 alert(result.message);
                 closeBulkModal();
                 fetchPassports();
             } catch (err) {
-                alert('เกิดข้อผิดพลาดในการอัปเดตข้อมูลเป็นชุด');
+                alert('เกิดข้อผิดพลาดในการอัปเดตข้อมูลเป็นชุด: ' + err.message);
             }
         }
 
@@ -1297,11 +1320,14 @@
                     body: JSON.stringify(data)
                 });
                 const result = await res.json();
+                if (!res.ok) {
+                    return alert(`บันทึกไม่สำเร็จ: ${result.details || result.error || 'เกิดข้อผิดพลาด'}`);
+                }
                 alert(result.message);
                 closeAddModal();
                 fetchPassports();
             } catch (err) {
-                alert("เกิดข้อผิดพลาดในการบันทึกพนักงานใหม่");
+                alert("เกิดข้อผิดพลาดในการบันทึกพนักงานใหม่: " + err.message);
             }
         }
 
@@ -1369,11 +1395,14 @@
                     body: JSON.stringify(data)
                 });
                 const result = await res.json();
+                if (!res.ok) {
+                    return alert(`อัปเดตไม่สำเร็จ: ${result.details || result.error || 'เกิดข้อผิดพลาด'}`);
+                }
                 alert(result.message);
                 closeEditModal();
                 fetchPassports();
             } catch (err) {
-                alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+                alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล: " + err.message);
             }
         }
 
@@ -1421,11 +1450,11 @@
 
                 tbody.innerHTML += `
                     <tr class="hover:bg-gray-50">
-                        <td class="p-2 font-medium">${item.emp_name}<br><span class="text-xs text-gray-500">${item.emp_code || '-'}</span></td>
+                        <td class="p-2 font-medium">${escapeHtml(item.emp_name)}<br><span class="text-xs text-gray-500">${escapeHtml(item.emp_code || '-')}</span></td>
                         <td class="p-2">
-                            <span class="font-mono text-xs">${item.passport_no}</span><br>
-                            <span class="text-indigo-600 text-[10px]">📍 ${item.storage_location || '-'}</span> | 
-                            <span class="text-purple-600 text-[10px]">🏷️ ${item.emp_group || '-'}</span>
+                            <span class="font-mono text-xs">${escapeHtml(item.passport_no)}</span><br>
+                            <span class="text-indigo-600 text-[10px]">📍 ${escapeHtml(item.storage_location || '-')}</span> | 
+                            <span class="text-purple-600 text-[10px]">🏷️ ${escapeHtml(item.emp_group || '-')}</span>
                         </td>
                         <td class="p-2 text-xs">${formatText(item.expiry_date)}</td>
                         <td class="p-2 text-xs">${formatText(item.visa_expiry)}</td>
@@ -1461,9 +1490,10 @@
             const overdue = getOverdueInfo(item.borrow_due_date);
             const isBorrowed = checkIsBorrowed(item);
             const isResigned = checkIsResigned(item);
+            const safePhotoUrl = escapeHtml(item.photo_url);
 
             let photoHtml = item.photo_url 
-                ? `<img src="${item.photo_url}" alt="ID Card" class="w-36 h-24 rounded-lg object-cover border-2 border-indigo-200 shadow-md mx-auto mb-3 cursor-pointer hover:opacity-90" onclick='openImageZoom("${item.photo_url}")'>`
+                ? `<img src="${safePhotoUrl}" alt="ID Card" class="w-36 h-24 rounded-lg object-cover border-2 border-indigo-200 shadow-md mx-auto mb-3 cursor-pointer hover:opacity-90" onclick='openImageZoom("${safePhotoUrl}")'>`
                 : `<div class="w-36 h-24 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center font-bold text-sm border-2 border-indigo-200 mx-auto mb-3 text-center px-2">🪪 ไม่มีรูปภาพบัตร</div>`;
 
             let borrowSection = '';
@@ -1487,16 +1517,16 @@
             content.innerHTML = `
                 <div class="text-center">
                     ${photoHtml}
-                    <h2 class="text-xl font-bold text-gray-900">${item.emp_name}</h2>
-                    <p class="text-sm text-gray-500">${item.emp_code || '-'} • ${item.department || '-'}</p>
+                    <h2 class="text-xl font-bold text-gray-900">${escapeHtml(item.emp_name)}</h2>
+                    <p class="text-sm text-gray-500">${escapeHtml(item.emp_code || '-')} • ${escapeHtml(item.department || '-')}</p>
                 </div>
                 <div class="mt-4 space-y-2 text-sm bg-gray-50 p-4 rounded-xl border border-gray-100">
                     <div class="font-bold text-indigo-700 mb-1 text-xs uppercase border-b pb-1">👤 ข้อมูลส่วนตัว</div>
-                    <div class="flex justify-between"><span class="text-gray-500">กลุ่มพนักงาน:</span> <span class="font-medium text-purple-600">${item.emp_group || 'ทั่วไป'}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">กลุ่มพนักงาน:</span> <span class="font-medium text-purple-600">${escapeHtml(item.emp_group || 'ทั่วไป')}</span></div>
                     <div class="flex justify-between"><span class="text-gray-500">วันเกิด:</span> <span class="font-medium">${formatText(item.birth_date)}</span></div>
-                    <div class="flex justify-between"><span class="text-gray-500">เลขประกันสังคม:</span> <span class="font-mono font-medium">${item.social_security_no || '-'}</span></div>
-                    <div class="flex justify-between"><span class="text-gray-500">เลขพาสปอร์ต / บัตร:</span> <span class="font-mono font-semibold">${item.passport_no}</span></div>
-                    <div class="flex justify-between"><span class="text-gray-500">ตำแหน่งที่เก็บเอกสาร:</span> <span class="font-medium text-indigo-600">${item.storage_location || 'ยังไม่ได้ระบุที่เก็บ'}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">เลขประกันสังคม:</span> <span class="font-mono font-medium">${escapeHtml(item.social_security_no || '-')}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">เลขพาสปอร์ต / บัตร:</span> <span class="font-mono font-semibold">${escapeHtml(item.passport_no)}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">ตำแหน่งที่เก็บเอกสาร:</span> <span class="font-medium text-indigo-600">${escapeHtml(item.storage_location || 'ยังไม่ได้ระบุที่เก็บ')}</span></div>
                     ${borrowSection}
                     <div class="font-bold text-indigo-700 mt-3 mb-1 text-xs uppercase border-b pb-1">📅 วันหมดอายุเอกสารสำคัญ</div>
                     <div class="flex justify-between"><span class="text-gray-500">วันหมดอายุพาสปอร์ต:</span> <span class="font-medium">${formatText(item.expiry_date)}</span></div>
@@ -1526,9 +1556,9 @@
                 await html5QrCode.start(
                     { facingMode: "environment" },
                     { fps: 15, qrbox: { width: 300, height: 150 } },
-                    async (decodedText) => {
+                    (decodedText) => {
                         document.getElementById('searchBox').value = decodedText.trim();
-                        await filterTable();
+                        filterTable();
                         stopScanner();
                     },
                     () => {}
@@ -1556,16 +1586,8 @@
             }
         }
 
-        async function filterTable() {
-            if (!allPassportsData || allPassportsData.length === 0) {
-                try {
-                    const res = await fetch(`${API_URL}/passports`);
-                    allPassportsData = await res.json();
-                    updateCounts();
-                } catch (err) {
-                    console.error("Failed to load passports", err);
-                }
-            }
+        function filterTable() {
+            if (!isDataLoaded) return;
 
             const input = document.getElementById('searchBox').value.trim().toLowerCase();
 
