@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const { Pool } = require('pg');
 const path = require('path');
@@ -5,12 +6,16 @@ const path = require('path');
 const app = express();
 const port = process.env.PORT || 10000;
 
+if (!process.env.DATABASE_URL) {
+  console.error('❌ ไม่พบค่า DATABASE_URL กรุณาตั้งค่าใน Environment Variables หรือไฟล์ .env');
+}
+
 // ตั้งค่าการเชื่อมต่อ PostgreSQL / Supabase
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false
-  }
+  ssl: process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost')
+    ? { rejectUnauthorized: false }
+    : false
 });
 
 // Middleware
@@ -20,9 +25,9 @@ app.use(express.static(path.join(__dirname)));
 // ตรวจสอบการเชื่อมต่อ Database
 pool.connect((err, client, release) => {
   if (err) {
-    console.error('Database Error:', err.stack);
+    console.error('❌ Database Connection Error:', err.message);
   } else {
-    console.log('Successfully connected to Supabase database!');
+    console.log('✅ Successfully connected to Supabase database!');
     release();
   }
 });
@@ -36,7 +41,7 @@ app.get('/api/passports', async (req, res) => {
     res.json(result.rows);
   } catch (err) {
     console.error('Error fetching passports:', err);
-    res.status(500).json({ error: 'Internal Server Error', details: err.message });
+    res.status(500).json({ error: 'ดึงข้อมูลไม่สำเร็จ', details: err.message });
   }
 });
 
@@ -71,7 +76,7 @@ app.post('/api/passports', async (req, res) => {
     res.status(201).json({ message: 'บันทึกข้อมูลพนักงานเรียบร้อยแล้ว' });
   } catch (err) {
     console.error('Error adding passport:', err);
-    res.status(500).json({ error: 'Internal Server Error', details: err.message });
+    res.status(500).json({ error: 'บันทึกข้อมูลไม่สำเร็จ', details: err.message });
   }
 });
 
@@ -113,11 +118,11 @@ app.put('/api/passports/:id', async (req, res) => {
     res.json({ message: 'อัปเดตข้อมูลเรียบร้อยแล้ว' });
   } catch (err) {
     console.error('Error updating passport:', err);
-    res.status(500).json({ error: 'Internal Server Error', details: err.message });
+    res.status(500).json({ error: 'อัปเดตข้อมูลไม่สำเร็จ', details: err.message });
   }
 });
 
-// 4. บันทึกการยืมพาสปอร์ต (วันที่ยืม, ผู้ยืม, สถานที่/วัตถุประสงค์, กำหนดคืน)
+// 4. บันทึกการยืมพาสปอร์ต
 app.post('/api/borrow', async (req, res) => {
   try {
     const { passport_id, borrower_name, borrow_destination, purpose, borrow_date, due_date, borrow_due_date } = req.body;
@@ -143,7 +148,7 @@ app.post('/api/borrow', async (req, res) => {
     res.json({ message: 'บันทึกการยืมพาสปอร์ตเรียบร้อยแล้ว' });
   } catch (err) {
     console.error('Error borrowing passport:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
+    res.status(500).json({ error: 'บันทึกการยืมไม่สำเร็จ', details: err.message });
   }
 });
 
@@ -170,7 +175,7 @@ app.post('/api/return', async (req, res) => {
     res.json({ message: 'รับคืนพาสปอร์ตเข้าตู้เซฟเรียบร้อยแล้ว' });
   } catch (err) {
     console.error('Error returning passport:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
+    res.status(500).json({ error: 'รับคืนไม่สำเร็จ', details: err.message });
   }
 });
 
@@ -200,11 +205,11 @@ app.post('/api/resign', async (req, res) => {
     res.json({ message: 'บันทึกสถานะพนักงานลาออกเรียบร้อยแล้ว' });
   } catch (err) {
     console.error('Error recording resignation:', err);
-    res.status(500).json({ error: 'Internal Server Error' });
+    res.status(500).json({ error: 'บันทึกการลาออกไม่สำเร็จ', details: err.message });
   }
 });
 
-// 7. อัปเดตข้อมูลเป็นชุดตามรายการ ID ที่เลือก (เช่น ต่อ 90 วัน หรือต่อเอกสารตามมติ)
+// 7. อัปเดตข้อมูลเป็นชุดตามรายการ ID ที่เลือก
 app.post('/api/passports/bulk-update', async (req, res) => {
   try {
     const { ids, updates } = req.body;
@@ -261,12 +266,12 @@ app.post('/api/passports/bulk-update', async (req, res) => {
     });
   } catch (err) {
     console.error('Error bulk updating passports:', err);
-    res.status(500).json({ error: 'Internal Server Error', details: err.message });
+    res.status(500).json({ error: 'อัปเดตเป็นชุดไม่สำเร็จ', details: err.message });
   }
 });
 
-// เสิร์ฟหน้า index.html
-app.get('*', (req, res) => {
+// เสิร์ฟหน้า index.html (รองรับ Express 4 และ 5)
+app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
