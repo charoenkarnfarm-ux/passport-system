@@ -1,4 +1,4 @@
-require('dotenv').config();
+try { require('dotenv').config(); } catch (e) {}
 const express = require('express');
 const { Pool } = require('pg');
 const path = require('path');
@@ -7,7 +7,7 @@ const app = express();
 const port = process.env.PORT || 10000;
 
 if (!process.env.DATABASE_URL) {
-  console.error('❌ ไม่พบค่า DATABASE_URL กรุณาตั้งค่าใน Environment Variables หรือไฟล์ .env');
+  console.error('❌ ไม่พบค่า DATABASE_URL กรุณาตั้งค่าใน Environment Variables บน Render');
 }
 
 // ตั้งค่าการเชื่อมต่อ PostgreSQL / Supabase
@@ -270,7 +270,7 @@ app.post('/api/passports/bulk-update', async (req, res) => {
   }
 });
 
-// เสิร์ฟหน้า index.html (รองรับ Express 4 และ 5)
+// เสิร์ฟหน้า index.html
 app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
