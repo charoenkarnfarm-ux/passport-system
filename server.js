@@ -1,4 +1,3 @@
-try { require('dotenv').config(); } catch (e) {}
 const express = require('express');
 const { Pool } = require('pg');
 const path = require('path');
